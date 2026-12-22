@@ -174,6 +174,7 @@ private fun DavGalleryApp() {
     var topMenuExpanded by remember { mutableStateOf(false) }
     var shuffleMode by remember { mutableIntStateOf(settingsPrefs.getInt("shuffle_mode", 1).coerceIn(0, 2)) }
     var shuffleRevision by remember { mutableIntStateOf(0) }
+    var shuffleStartupPending by remember { mutableStateOf(true) }
     var offlineVersion by remember { mutableIntStateOf(0) }
     var offlineOnly by remember { mutableStateOf(false) }
     var sortMode by remember { mutableStateOf("Имя") }
@@ -590,6 +591,7 @@ private fun DavGalleryApp() {
                                 onClick = {
                                     tab = destination
                                     if (shuffleMode == 1 && destination in setOf(MainTab.VIDEO, MainTab.AUDIO)) shuffleRevision++
+                                    if (shuffleMode == 2) shuffleStartupPending = false
                                     if (destination in setOf(MainTab.VIDEO, MainTab.MEDIA, MainTab.DOCUMENTS)) {
                                         val target = sectionRoot(destination)
                                         if (path.trim('/') != target) refresh(target, force = false)
@@ -1045,7 +1047,7 @@ private fun DavGalleryApp() {
                                 serverKey = sha256(activeServer?.url.orEmpty()).take(16),
                                 selectedFolder = musicFolder,
                                 onError = { error = it },
-                                shuffleOnEnter = shuffleMode != 0,
+                                shuffleOnEnter = shuffleMode == 1 || (shuffleMode == 2 && shuffleStartupPending),
                                 isFavorite = { entry -> favoriteKey(activeServer, entry) in favorites },
                                 onFavorite = { entry ->
                                     val key = favoriteKey(activeServer, entry)
