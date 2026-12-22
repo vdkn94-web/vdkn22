@@ -163,6 +163,8 @@ private fun DavGalleryApp() {
     var favorites by remember { mutableStateOf(store.loadFavorites()) }
     var favoriteEntries by remember { mutableStateOf(emptyList<DavEntry>()) }
     var favoriteCategory by remember { mutableStateOf("Плеер") }
+    var videoFavoritesOnly by remember { mutableStateOf(settingsPrefs.getBoolean("video_favorites_only", false)) }
+    var musicFavoritesOnly by remember { mutableStateOf(settingsPrefs.getBoolean("music_favorites_only", false)) }
     var favoritesLoading by remember { mutableStateOf(false) }
     var viewerItems by remember { mutableStateOf(emptyList<DavEntry>()) }
     var viewerIndex by remember { mutableIntStateOf(0) }
@@ -1048,6 +1050,11 @@ private fun DavGalleryApp() {
                                 selectedFolder = musicFolder,
                                 onError = { error = it },
                                 shuffleOnEnter = shuffleMode == 1 || (shuffleMode == 2 && shuffleStartupPending),
+                                onlyFavorites = musicFavoritesOnly,
+                                onOnlyFavoritesChange = { enabled ->
+                                    musicFavoritesOnly = enabled
+                                    settingsPrefs.edit().putBoolean("music_favorites_only", enabled).apply()
+                                },
                                 isFavorite = { entry -> favoriteKey(activeServer, entry) in favorites },
                                 onFavorite = { entry ->
                                     val key = favoriteKey(activeServer, entry)
@@ -1273,6 +1280,8 @@ private fun DavGalleryApp() {
                                                 (tab == MainTab.VIDEO && entry.isVideo)
                                         ) && (
                                         tab == MainTab.DOCUMENTS || !offlineOnly || offlineFile(entry.href).exists()
+                                        ) && (
+                                        tab != MainTab.VIDEO || !videoFavoritesOnly || favoriteKey(activeServer, entry) in favorites
                                         )
                             }
                             val visible = if (tab == MainTab.VIDEO && shuffleMode != 0) {
@@ -1295,6 +1304,17 @@ private fun DavGalleryApp() {
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
+                                    if (tab == MainTab.VIDEO) {
+                                        FilterChip(
+                                            selected = videoFavoritesOnly,
+                                            onClick = {
+                                                videoFavoritesOnly = !videoFavoritesOnly
+                                                settingsPrefs.edit().putBoolean("video_favorites_only", videoFavoritesOnly).apply()
+                                            },
+                                            label = { Text("Только избранное") },
+                                            leadingIcon = { Icon(Icons.Rounded.Favorite, null, Modifier.size(16.dp)) }
+                                        )
+                                    }
                                     FilterChip(
                                         selected = offlineOnly,
                                         onClick = { offlineOnly = !offlineOnly },
