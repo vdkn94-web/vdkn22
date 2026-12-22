@@ -161,6 +161,9 @@ private fun DavGalleryApp() {
     var newFolderName by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<DavEntry?>(null) }
     var favorites by remember { mutableStateOf(store.loadFavorites()) }
+    var favoriteEntries by remember { mutableStateOf(emptyList<DavEntry>()) }
+    var favoriteCategory by remember { mutableStateOf("Плеер") }
+    var favoritesLoading by remember { mutableStateOf(false) }
     var favoritesOnly by remember { mutableStateOf(false) }
     var viewerItems by remember { mutableStateOf(emptyList<DavEntry>()) }
     var viewerIndex by remember { mutableIntStateOf(0) }
@@ -295,6 +298,29 @@ private fun DavGalleryApp() {
         if (client != null) {
             val initialPath = sectionRoot()
             refresh(initialPath, force = false)
+        }
+    }
+
+    LaunchedEffect(tab, client, activeServer, favorites) {
+        val current = client
+        if (tab == MainTab.FAVORITES && current != null) {
+            favoritesLoading = true
+            try {
+                val collected = mutableListOf<DavEntry>()
+                val queue = ArrayDeque<String>()
+                val visited = mutableSetOf<String>()
+                queue.add("")
+                while (queue.isNotEmpty() && visited.size < 1000) {
+                    val folder = queue.removeFirst()
+                    if (!visited.add(folder)) continue
+                    val children = runCatching { current.list(folder) }.getOrDefault(emptyList())
+                    children.forEach { entry ->
+                        if (!entry.isDirectory && favoriteKey(activeServer, entry) in favorites) collected.add(entry)
+                        if (entry.isDirectory) queue.add(listOf(folder.trim('/'), entry.name).filter(String::isNotBlank).joinToString("/"))
+                    }
+                }
+                favoriteEntries = collected.distinctBy { it.href }
+            } finally { favoritesLoading = false }
         }
     }
 
@@ -943,14 +969,61 @@ private fun DavGalleryApp() {
                             }
                         }
                         tab == MainTab.FAVORITES -> {
-                            Spacer(Modifier.height(12.dp))
+                            Spacer(Modifier.height(8.dp))
                             Text("Избранное", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                            Text("Быстрый переход к избранным разделам", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            listOf("Плеер", "Музыка", "Медиа", "Документы").forEach { section ->
-                                ListItem(headlineContent = { Text(section) }, leadingContent = { Icon(Icons.Rounded.Favorite, null) }, trailingContent = { Icon(Icons.Rounded.ChevronRight, null) }, modifier = Modifier.clickable {
-                                    tab = when (section) { "Плеер" -> MainTab.VIDEO; "Музыка" -> MainTab.AUDIO; "Медиа" -> MainTab.MEDIA; else -> MainTab.DOCUMENTS }
-                                    if (tab in setOf(MainTab.VIDEO, MainTab.MEDIA, MainTab.DOCUMENTS)) refresh(sectionRoot(tab), force = false)
-                                })
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                listOf("Плеер", "Музыка", "Медиа", "Документы").forEach { section ->
+                                    FilterChip(selected = favoriteCategory == section, onClick = { favoriteCategory = section }, label = { Text(section) })
+                                }
+                            }
+                            if (favoritesLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                            val categoryEntries = favoriteEntries.filter { entry ->
+                                val ext = entry.name.substringAfterLast('.', "").lowercase()
+                                when (favoriteCategory) {
+                                    "Плеер" -> entry.isVideo
+                                    "Музыка" -> ext in setOf("mp3", "m4a", "flac", "wav", "ogg", "aac", "opus", "wma")
+                                    "Медиа" -> entry.isImage
+                                    else -> ext in setOf("pdf", "txt", "md", "csv", "docx", "xlsx", "pptx")
+                                }
+                            }
+                            if (categoryEntries.isEmpty() && !favoritesLoading) {
+                                EmptyState("Здесь пока пусто", "Добавляйте файлы в избранное из просмотра.", Icons.Rounded.FavoriteBorder)
+                            } else {
+                                LazyColumn(Modifier.fillMaxSize()) {
+                                    lazyItems(categoryEntries, key = { it.href }) { entry ->
+                                        ListItem(
+                                            headlineContent = { Text(entry.name, maxLines = 1) },
+                                            supportingContent = { Text(entry.href.substringBeforeLast('/'), maxLines = 1) },
+                                            leadingContent = { Icon(Icons.Rounded.Favorite, null) },
+                                            trailingContent = {
+                                                IconButton(onClick = {
+                                                    favorites = favorites - favoriteKey(activeServer, entry)
+                                                    store.saveFavorites(favorites)
+                                                }) { Icon(Icons.Rounded.FavoriteBorder, "Убрать из избранного") }
+                                            },
+                                            modifier = Modifier.clickable {
+                                                if (favoriteCategory == "Плеер" || favoriteCategory == "Медиа") {
+                                                    viewerItems = categoryEntries
+                                                    viewerIndex = categoryEntries.indexOfFirst { it.href == entry.href }.coerceAtLeast(0)
+                                                    showViewer = true
+                                                } else if (favoriteCategory == "Документы") {
+                                                    scope.launch {
+                                                        try {
+                                                            val local = File(context.cacheDir, "documents/" + sha256(entry.href) + "-" + entry.name)
+                                                            if (!local.exists() || local.length() == 0L) {
+                                                                withContext(Dispatchers.IO) { local.parentFile?.mkdirs() }
+                                                                client!!.download(entry, local)
+                                                            }
+                                                            documentFile = local
+                                                            documentTitle = entry.name
+                                                            showDocumentViewer = true
+                                                        } catch (e: Exception) { error = e.message ?: "Не удалось открыть документ" }
+                                                    }
+                                                } else { tab = MainTab.AUDIO }
+                                            }
+                                        )
+                                    }
+                                }
                             }
                         }
                         tab == MainTab.AUDIO -> {
