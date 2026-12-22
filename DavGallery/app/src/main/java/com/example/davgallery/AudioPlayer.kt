@@ -336,6 +336,7 @@ fun AudioPlayerScreen(
 
     var loading by remember { mutableStateOf(false) }
     var fullScreenPlayer by remember { mutableStateOf(false) }
+    var songListExpanded by remember { mutableStateOf(false) }
 
     var currentIndex by remember { mutableIntStateOf(-1) }
     var position by remember { mutableLongStateOf(0L) }
@@ -584,6 +585,7 @@ fun AudioPlayerScreen(
         }
 
         controller.setMediaItems(mediaItems, nextIndex, nextPosition)
+        controller.shuffleModeEnabled = shuffle
         controller.prepare()
         if (wasPlaying || preservedIndex < 0) controller.play()
         currentIndex = nextIndex
@@ -776,10 +778,40 @@ fun AudioPlayerScreen(
 
             Spacer(Modifier.weight(1f))
 
+            IconButton(onClick = {
+                shuffle = !shuffle
+                activePlayer?.shuffleModeEnabled = shuffle
+            }) {
+                Icon(
+                    Icons.Rounded.Shuffle,
+                    contentDescription = if (shuffle) "Выключить перемешивание" else "Включить перемешивание",
+                    tint = if (shuffle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
             Text(
                 "${visibleTracks.size} треков",
                 style = MaterialTheme.typography.labelSmall
             )
+        }
+
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "Список песен",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { songListExpanded = !songListExpanded }) {
+                Icon(
+                    if (songListExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = null
+                )
+                Text(if (songListExpanded) "Скрыть" else "Показать")
+            }
         }
 
         if (visibleTracks.isEmpty() && !loading) {
@@ -790,7 +822,7 @@ fun AudioPlayerScreen(
             )
         }
 
-        LazyColumn(
+        if (songListExpanded) LazyColumn(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(bottom = 90.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
