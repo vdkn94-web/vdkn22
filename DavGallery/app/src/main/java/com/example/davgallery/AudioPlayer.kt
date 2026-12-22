@@ -313,7 +313,8 @@ fun AudioPlayerScreen(
     client: WebDavClient,
     serverKey: String,
     selectedFolder: String,
-    onError: (String) -> Unit
+    onError: (String) -> Unit,
+    shuffleOnEnter: Boolean = false
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
@@ -335,7 +336,7 @@ fun AudioPlayerScreen(
     var currentIndex by remember { mutableIntStateOf(-1) }
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
-    var shuffle by remember { mutableStateOf(false) }
+    var shuffle by remember { mutableStateOf(shuffleOnEnter) }
     var repeatOne by remember { mutableStateOf(false) }
     var isPlaying by remember { mutableStateOf(false) }
 
@@ -567,6 +568,10 @@ fun AudioPlayerScreen(
                 controller.removeListener(listener)
             }
         }
+    }
+
+    LaunchedEffect(activePlayer, shuffle) {
+        activePlayer?.shuffleModeEnabled = shuffle
     }
 
     LaunchedEffect(activePlayer) {
