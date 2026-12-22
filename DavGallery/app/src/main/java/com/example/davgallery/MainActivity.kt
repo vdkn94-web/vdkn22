@@ -954,6 +954,7 @@ private fun DavGalleryApp() {
                             }
                         }
                         tab == MainTab.AUDIO -> {
+                            AudioPlayerScreen(
                                 client = client!!,
                                 serverKey = sha256(activeServer?.url.orEmpty()).take(16),
                                 selectedFolder = musicFolder,
