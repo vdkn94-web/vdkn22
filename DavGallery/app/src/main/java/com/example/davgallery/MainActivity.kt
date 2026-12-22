@@ -170,6 +170,7 @@ private fun DavGalleryApp() {
     var showViewer by remember { mutableStateOf(false) }
     var documentFile by remember { mutableStateOf<File?>(null) }
     var documentTitle by remember { mutableStateOf("") }
+    var documentEntry by remember { mutableStateOf<DavEntry?>(null) }
     var showDocumentViewer by remember { mutableStateOf(false) }
     var topMenuExpanded by remember { mutableStateOf(false) }
     var shuffleMode by remember { mutableIntStateOf(settingsPrefs.getInt("shuffle_mode", 1).coerceIn(0, 2)) }
@@ -464,7 +465,20 @@ private fun DavGalleryApp() {
 
     MaterialTheme(colorScheme = colors) {
         if (showDocumentViewer && documentFile != null) {
-            DocumentViewerScreen(file = documentFile!!, title = documentTitle, onClose = { showDocumentViewer = false; documentFile = null })
+            DocumentViewerScreen(
+                file = documentFile!!,
+                title = documentTitle,
+                isFavorite = documentEntry?.let { favoriteKey(activeServer, it) in favorites } == true,
+                onFavorite = {
+                    val item = documentEntry
+                    if (item != null) {
+                        val key = favoriteKey(activeServer, item)
+                        favorites = if (key in favorites) favorites - key else favorites + key
+                        store.saveFavorites(favorites)
+                    }
+                },
+                onClose = { showDocumentViewer = false; documentFile = null }
+            )
         } else if (showViewer && viewerItems.isNotEmpty() && client != null) {
             Box(Modifier.fillMaxSize()) {
                 MediaViewer(
@@ -1016,6 +1030,7 @@ private fun DavGalleryApp() {
                                                             }
                                                             documentFile = local
                                                             documentTitle = entry.name
+                                                documentEntry = entry
                                                             showDocumentViewer = true
                                                         } catch (e: Exception) { error = e.message ?: "Не удалось открыть документ" }
                                                     }
@@ -1032,7 +1047,13 @@ private fun DavGalleryApp() {
                                 serverKey = sha256(activeServer?.url.orEmpty()).take(16),
                                 selectedFolder = musicFolder,
                                 onError = { error = it },
-                                shuffleOnEnter = shuffleMode != 0
+                                shuffleOnEnter = shuffleMode != 0,
+                                isFavorite = { entry -> favoriteKey(activeServer, entry) in favorites },
+                                onFavorite = { entry ->
+                                    val key = favoriteKey(activeServer, entry)
+                                    favorites = if (key in favorites) favorites - key else favorites + key
+                                    store.saveFavorites(favorites)
+                                }
                             )
                         }
                         client == null -> {
@@ -1375,6 +1396,7 @@ private fun DavGalleryApp() {
                                                     }
                                                     documentFile = local
                                                     documentTitle = item.name
+                                    documentEntry = item
                                                     showDocumentViewer = true
                                                 } catch (e: Exception) { error = e.message ?: "Не удалось открыть документ" }
                                                 finally { loading = false; progress = null }
