@@ -543,7 +543,7 @@ fun AudioPlayerScreen(
 
     // При переключении фильтра перестраиваем и фактическую очередь плеера,
     // сохраняя текущую композицию и позицию, если она осталась в выборке.
-    LaunchedEffect(onlyFavorites, tracks, activePlayer) {
+    LaunchedEffect(onlyFavorites, tracks, activePlayer, isFavorite) {
         val controller = activePlayer ?: return@LaunchedEffect
         if (selectedFolder.isBlank() || tracks.isEmpty() || controller.mediaItemCount == 0) {
             return@LaunchedEffect
