@@ -285,7 +285,7 @@ private fun DavGalleryApp() {
 
     // Системный жест «Назад» (слева или справа) поднимает на уровень выше.
     // На корневом экране Android продолжает выполнять обычное действие «Назад».
-    BackHandler(enabled = !showViewer && path.trim('/') != sectionRoot() && tab !in setOf(MainTab.MORE, MainTab.AUDIO)) {
+    BackHandler(enabled = !showViewer && !showDocumentViewer && path.trim('/') != sectionRoot() && tab !in setOf(MainTab.MORE, MainTab.AUDIO)) {
         val root = sectionRoot()
         val parent = path.substringBeforeLast('/', "")
         refresh(if (root.isNotBlank() && parent.length < root.length) root else parent, force = false)
@@ -528,7 +528,7 @@ private fun DavGalleryApp() {
                                             topMenuExpanded = false
                                             tab = MainTab.MORE
                                             moreSection = when (index) {
-                                                0 -> { path = ""; refresh("", force = false); MoreSection.HOME }
+                                                0 -> { tab = MainTab.FOLDERS; path = ""; refresh("", force = false); MoreSection.HOME }
                                                 1 -> MoreSection.SERVERS
                                                 2 -> MoreSection.SETTINGS
                                                 else -> { logsText = DavGalleryLog.read(); MoreSection.LOGS }
