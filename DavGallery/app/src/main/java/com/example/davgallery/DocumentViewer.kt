@@ -27,7 +27,7 @@ import java.util.zip.ZipFile
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DocumentViewerScreen(file: File, title: String, onClose: () -> Unit) {
+fun DocumentViewerScreen(file: File, title: String, isFavorite: Boolean = false, onFavorite: () -> Unit = {}, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
     val extension = title.substringAfterLast('.', "").lowercase()
     var text by remember(file) { mutableStateOf<String?>(null) }
@@ -44,9 +44,9 @@ fun DocumentViewerScreen(file: File, title: String, onClose: () -> Unit) {
                     val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
                     descriptor.use { pfd ->
                         PdfRenderer(pfd).use { renderer ->
-                            (0 until renderer.pageCount.coerceAtMost(150)).map { index ->
+                            (0 until renderer.pageCount.coerceAtMost(30)).map { index ->
                                 renderer.openPage(index).use { page ->
-                                    val width = 1200
+                                    val width = 850
                                     val height = (width.toFloat() * page.height / page.width).toInt().coerceAtLeast(1)
                                     Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmap ->
                                         page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
@@ -78,7 +78,14 @@ fun DocumentViewerScreen(file: File, title: String, onClose: () -> Unit) {
         topBar = {
             TopAppBar(
                 title = { Text(title, maxLines = 1) },
-                navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.Rounded.ArrowBack, "Назад") } }
+                navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.Rounded.ArrowBack, "Назад") } },
+                actions = {
+                    IconButton(onClick = onFavorite) {
+                        Icon(if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = if (isFavorite) "Убрать из избранного" else "В избранное",
+                            tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                    }
+                }
             )
         }
     ) { padding ->
@@ -97,6 +104,7 @@ fun DocumentViewerScreen(file: File, title: String, onClose: () -> Unit) {
                     Image(bitmap.asImageBitmap(), null, Modifier.fillMaxWidth())
                 }
                 if (pages.isEmpty()) item { Text("В PDF нет страниц") }
+                if (pages.size == 30) item { Text("Показаны первые 30 страниц для экономии памяти.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(12.dp)) }
             }
             else -> SelectionContainerCompat(
                 text.orEmpty().ifBlank { "Документ пуст или содержит неподдерживаемое содержимое." },
@@ -122,18 +130,65 @@ private fun readOfficeXml(file: File, path: String): String =
     }
 
 private fun readXlsx(file: File): String = ZipFile(file).use { zip ->
-    val shared = zip.getEntry("xl/sharedStrings.xml")?.let { entry ->
-        zip.getInputStream(entry).bufferedReader().use { extractXmlText(it.readText()) }.lines()
+    val sharedStrings = zip.getEntry("xl/sharedStrings.xml")?.let { entry ->
+        val parser = XmlPullParserFactory.newInstance().newPullParser()
+        zip.getInputStream(entry).bufferedReader(Charsets.UTF_8).use { parser.setInput(it) }
+        val values = mutableListOf<String>()
+        var inItem = false
+        val current = StringBuilder()
+        while (parser.eventType != XmlPullParser.END_DOCUMENT) {
+            when (parser.eventType) {
+                XmlPullParser.START_TAG -> if (parser.name == "si") { inItem = true; current.clear() }
+                XmlPullParser.TEXT -> if (inItem) current.append(parser.text)
+                XmlPullParser.END_TAG -> if (parser.name == "si") { values.add(current.toString()); inItem = false }
+            }
+            parser.next()
+        }
+        values
     }.orEmpty()
     val sheet = zip.entries().asSequence()
         .filter { it.name.matches(Regex("xl/worksheets/sheet[0-9]+\\.xml")) }
         .sortedBy { it.name }
         .firstOrNull() ?: error("В книге не найден лист")
-    zip.getInputStream(sheet).bufferedReader().use { extractXmlText(it.readText()) }
-        .lines().filter(String::isNotBlank).joinToString("\n")
-        .let { if (shared.isNotEmpty()) it + "\n\nТекстовые значения: " + shared.joinToString(" | ") else it }
+    val parser = XmlPullParserFactory.newInstance().newPullParser()
+    zip.getInputStream(sheet).bufferedReader(Charsets.UTF_8).use { parser.setInput(it) }
+    val rows = mutableListOf<String>()
+    var row = sortedMapOf<Int, String>()
+    var cellRef = ""
+    var cellType = ""
+    var cellValue = StringBuilder()
+    var inValue = false
+    fun columnIndex(reference: String): Int {
+        val letters = reference.takeWhile { it.isLetter() }.uppercase()
+        var result = 0
+        letters.forEach { result = result * 26 + (it - 'A' + 1) }
+        return (result - 1).coerceAtLeast(0)
+    }
+    while (parser.eventType != XmlPullParser.END_DOCUMENT) {
+        when (parser.eventType) {
+            XmlPullParser.START_TAG -> when (parser.name) {
+                "row" -> row = sortedMapOf()
+                "c" -> { cellRef = parser.getAttributeValue(null, "r").orEmpty(); cellType = parser.getAttributeValue(null, "t").orEmpty(); cellValue = StringBuilder() }
+                "v", "t" -> inValue = true
+            }
+            XmlPullParser.TEXT -> if (inValue) cellValue.append(parser.text)
+            XmlPullParser.END_TAG -> when (parser.name) {
+                "v", "t" -> inValue = false
+                "c" -> {
+                    val raw = cellValue.toString()
+                    val value = if (cellType == "s") sharedStrings.getOrNull(raw.toIntOrNull() ?: -1).orEmpty() else raw
+                    row[columnIndex(cellRef)] = value
+                }
+                "row" -> if (row.isNotEmpty()) {
+                    val last = row.lastKey()
+                    rows.add((0..last).joinToString("\t") { row[it].orEmpty() })
+                }
+            }
+        }
+        parser.next()
+    }
+    rows.joinToString("\n").ifBlank { "Лист пуст." }
 }
-
 private fun readPptx(file: File): String = ZipFile(file).use { zip ->
     zip.entries().asSequence()
         .filter { it.name.matches(Regex("ppt/slides/slide[0-9]+\\.xml")) }
