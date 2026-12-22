@@ -170,6 +170,7 @@ private fun DavGalleryApp() {
     var showDocumentViewer by remember { mutableStateOf(false) }
     var topMenuExpanded by remember { mutableStateOf(false) }
     var shuffleMode by remember { mutableIntStateOf(settingsPrefs.getInt("shuffle_mode", 1).coerceIn(0, 2)) }
+    var shuffleRevision by remember { mutableIntStateOf(0) }
     var offlineVersion by remember { mutableIntStateOf(0) }
     var offlineOnly by remember { mutableStateOf(false) }
     var sortMode by remember { mutableStateOf("Имя") }
@@ -443,6 +444,7 @@ private fun DavGalleryApp() {
                 MediaViewer(
                     items = viewerItems,
                     initialIndex = viewerIndex,
+                    shuffleMode = shuffleMode,
                     client = client!!,
                     dark = dark,
                     localFile = { item -> offlineFile(item.href) },
@@ -548,6 +550,7 @@ private fun DavGalleryApp() {
                                 selected = tab == destination || (destination == MainTab.MORE && tab == MainTab.FOLDERS),
                                 onClick = {
                                     tab = destination
+                                    if (shuffleMode == 1 && destination in setOf(MainTab.VIDEO, MainTab.AUDIO)) shuffleRevision++
                                     if (destination == MainTab.FAVORITES) favoritesOnly = false
                                     if (destination in setOf(MainTab.VIDEO, MainTab.MEDIA, MainTab.DOCUMENTS)) {
                                         val target = sectionRoot(destination)
@@ -954,7 +957,8 @@ private fun DavGalleryApp() {
                                 client = client!!,
                                 serverKey = sha256(activeServer?.url.orEmpty()).take(16),
                                 selectedFolder = musicFolder,
-                                onError = { error = it }
+                                onError = { error = it },
+                                shuffleOnEnter = shuffleMode != 0
                             )
                         }
                         client == null -> {
@@ -1189,7 +1193,9 @@ private fun DavGalleryApp() {
                                         tab == MainTab.DOCUMENTS || !offlineOnly || offlineFile(entry.href).exists()
                                         )
                             }
-                            val visible = if (tab == MainTab.DOCUMENTS) visibleUnsorted else visibleUnsorted.sortedWith(
+                            val visible = if (tab == MainTab.VIDEO && shuffleMode != 0) {
+                                remember(visibleUnsorted, shuffleMode, shuffleRevision) { visibleUnsorted.shuffled() }
+                            } else if (tab == MainTab.DOCUMENTS) visibleUnsorted else visibleUnsorted.sortedWith(
                                 when (sortMode) {
                                     "Дата" -> compareByDescending<DavEntry> { it.modified }
                                     "Размер" -> compareByDescending<DavEntry> { it.size }
@@ -1745,6 +1751,7 @@ private fun ConnectDialog(
 private fun MediaViewer(
     items: List<DavEntry>,
     initialIndex: Int,
+    shuffleMode: Int,
     client: WebDavClient,
     dark: Boolean,
     localFile: (DavEntry) -> File,
@@ -1780,9 +1787,7 @@ private fun MediaViewer(
     }
     var videoControlsVisible by remember { mutableStateOf(true) }
     var landscapeMode by remember { mutableStateOf(false) }
-    var shuffleEnabled by remember {
-        mutableStateOf(playerPrefs.getBoolean("shuffle_enabled", false))
-    }
+    val shuffleEnabled = shuffleMode != 0
     var resizeMode by remember {
         mutableIntStateOf(playerPrefs.getInt("resize_mode", AspectRatioFrameLayout.RESIZE_MODE_FIT))
     }
