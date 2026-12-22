@@ -778,17 +778,6 @@ fun AudioPlayerScreen(
 
             Spacer(Modifier.weight(1f))
 
-            IconButton(onClick = {
-                shuffle = !shuffle
-                activePlayer?.shuffleModeEnabled = shuffle
-            }) {
-                Icon(
-                    Icons.Rounded.Shuffle,
-                    contentDescription = if (shuffle) "Выключить перемешивание" else "Включить перемешивание",
-                    tint = if (shuffle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
             Text(
                 "${visibleTracks.size} треков",
                 style = MaterialTheme.typography.labelSmall
