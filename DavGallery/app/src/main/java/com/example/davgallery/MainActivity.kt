@@ -105,7 +105,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class MainTab(val label: String) {
-    VIDEO("Плеер"), AUDIO("Музыка"), MEDIA("Медиа"), DOCUMENTS("Доки"), FOLDERS("Папки"), SEARCH("Поиск"), MORE("Ещё")
+    VIDEO("Плеер"), AUDIO("Музыка"), DOCUMENTS("Доки"), MEDIA("Медиа"), FAVORITES("Избранное"), FOLDERS("Папки"), SEARCH("Поиск"), MORE("Ещё")
 }
 
 private enum class MoreSection { HOME, SERVERS, SETTINGS, LOGS }
@@ -165,6 +165,11 @@ private fun DavGalleryApp() {
     var viewerItems by remember { mutableStateOf(emptyList<DavEntry>()) }
     var viewerIndex by remember { mutableIntStateOf(0) }
     var showViewer by remember { mutableStateOf(false) }
+    var documentFile by remember { mutableStateOf<File?>(null) }
+    var documentTitle by remember { mutableStateOf("") }
+    var showDocumentViewer by remember { mutableStateOf(false) }
+    var topMenuExpanded by remember { mutableStateOf(false) }
+    var shuffleMode by remember { mutableIntStateOf(settingsPrefs.getInt("shuffle_mode", 1).coerceIn(0, 2)) }
     var offlineVersion by remember { mutableIntStateOf(0) }
     var offlineOnly by remember { mutableStateOf(false) }
     var sortMode by remember { mutableStateOf("Имя") }
@@ -431,7 +436,9 @@ private fun DavGalleryApp() {
     }
 
     MaterialTheme(colorScheme = colors) {
-        if (showViewer && viewerItems.isNotEmpty() && client != null) {
+        if (showDocumentViewer && documentFile != null) {
+            DocumentViewerScreen(file = documentFile!!, title = documentTitle, onClose = { showDocumentViewer = false; documentFile = null })
+        } else if (showViewer && viewerItems.isNotEmpty() && client != null) {
             Box(Modifier.fillMaxSize()) {
                 MediaViewer(
                     items = viewerItems,
@@ -510,7 +517,25 @@ private fun DavGalleryApp() {
                                 )
                             }
                         },
-                        actions = {},
+                        actions = {
+                            Box {
+                                IconButton(onClick = { topMenuExpanded = true }) { Icon(Icons.Rounded.MoreVert, "Меню") }
+                                DropdownMenu(expanded = topMenuExpanded, onDismissRequest = { topMenuExpanded = false }) {
+                                    listOf("Папки", "Серверы", "Настройки", "Логи").forEachIndexed { index, label ->
+                                        DropdownMenuItem(text = { Text(label) }, onClick = {
+                                            topMenuExpanded = false
+                                            tab = MainTab.MORE
+                                            moreSection = when (index) {
+                                                0 -> { path = ""; refresh("", force = false); MoreSection.HOME }
+                                                1 -> MoreSection.SERVERS
+                                                2 -> MoreSection.SETTINGS
+                                                else -> { logsText = DavGalleryLog.read(); MoreSection.LOGS }
+                                            }
+                                        })
+                                    }
+                                }
+                            }
+                        },
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = MaterialTheme.colorScheme.background
                         )
@@ -518,12 +543,12 @@ private fun DavGalleryApp() {
                 },
                 bottomBar = {
                     NavigationBar {
-                        MainTab.entries.filter { it != MainTab.FOLDERS }.forEach { destination ->
+                        listOf(MainTab.VIDEO, MainTab.AUDIO, MainTab.DOCUMENTS, MainTab.MEDIA, MainTab.FAVORITES, MainTab.SEARCH).forEach { destination ->
                             NavigationBarItem(
                                 selected = tab == destination || (destination == MainTab.MORE && tab == MainTab.FOLDERS),
                                 onClick = {
                                     tab = destination
-                                    if (destination == MainTab.MORE) moreSection = MoreSection.HOME
+                                    if (destination == MainTab.FAVORITES) favoritesOnly = false
                                     if (destination in setOf(MainTab.VIDEO, MainTab.MEDIA, MainTab.DOCUMENTS)) {
                                         val target = sectionRoot(destination)
                                         if (path.trim('/') != target) refresh(target, force = false)
@@ -539,6 +564,7 @@ private fun DavGalleryApp() {
                                             MainTab.FOLDERS -> Icons.Rounded.Folder
                                             MainTab.DOCUMENTS -> Icons.Rounded.Description
                                             MainTab.SEARCH -> Icons.Rounded.Search
+                                            MainTab.FAVORITES -> Icons.Rounded.Favorite
                                             MainTab.MORE -> Icons.Rounded.MoreHoriz
                                             MainTab.AUDIO -> Icons.Rounded.MusicNote
                                         },
@@ -787,6 +813,19 @@ private fun DavGalleryApp() {
                                 })
                             }
                             Divider()
+                            Text("Перемешивание", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
+                            var shuffleMenuExpanded by remember { mutableStateOf(false) }
+                            Box {
+                                OutlinedButton(onClick = { shuffleMenuExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                                    Text(listOf("Выключено", "При каждом входе", "При запуске приложения")[shuffleMode])
+                                }
+                                DropdownMenu(expanded = shuffleMenuExpanded, onDismissRequest = { shuffleMenuExpanded = false }) {
+                                    listOf("Выключено", "При каждом входе", "При запуске приложения").forEachIndexed { index, label ->
+                                        DropdownMenuItem(text = { Text(label) }, onClick = { shuffleMode = index; settingsPrefs.edit().putInt("shuffle_mode", index).apply(); shuffleMenuExpanded = false })
+                                    }
+                                }
+                            }
+                            Text("Для вкладок «Плеер» и «Музыка».", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text("Папки разделов", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
                             Text("Каждый раздел показывает только выбранную папку и её вложенные папки. Подняться выше неё нельзя.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             FolderSettingRow("Медиа (фото и видео)", mediaFolder) { folderPickerTarget = "media"; folderPickerPath = "" }
@@ -900,8 +939,18 @@ private fun DavGalleryApp() {
                                 }
                             }
                         }
+                        tab == MainTab.FAVORITES -> {
+                            Spacer(Modifier.height(12.dp))
+                            Text("Избранное", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                            Text("Быстрый переход к избранным разделам", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            listOf("Плеер", "Музыка", "Медиа", "Документы").forEach { section ->
+                                ListItem(headlineContent = { Text(section) }, leadingContent = { Icon(Icons.Rounded.Favorite, null) }, trailingContent = { Icon(Icons.Rounded.ChevronRight, null) }, modifier = Modifier.clickable {
+                                    tab = when (section) { "Плеер" -> MainTab.VIDEO; "Музыка" -> MainTab.AUDIO; "Медиа" -> MainTab.MEDIA; else -> MainTab.DOCUMENTS }
+                                    if (tab in setOf(MainTab.VIDEO, MainTab.MEDIA, MainTab.DOCUMENTS)) refresh(sectionRoot(tab), force = false)
+                                })
+                            }
+                        }
                         tab == MainTab.AUDIO -> {
-                            AudioPlayerScreen(
                                 client = client!!,
                                 serverKey = sha256(activeServer?.url.orEmpty()).take(16),
                                 selectedFolder = musicFolder,
@@ -1234,7 +1283,23 @@ private fun DavGalleryApp() {
                                         )
                                     },
                                     onOpenFile = { item ->
-                                        if (tab != MainTab.DOCUMENTS && (item.isImage || item.isVideo)) {
+                                        if (tab == MainTab.DOCUMENTS) {
+                                            scope.launch {
+                                                try {
+                                                    loading = true
+                                                    progress = "Загрузка документа…"
+                                                    val local = File(context.cacheDir, "documents/${sha256(item.href)}-${item.name}")
+                                                    if (!local.exists() || local.length() == 0L) {
+                                                        withContext(Dispatchers.IO) { local.parentFile?.mkdirs() }
+                                                        client!!.download(item, local)
+                                                    }
+                                                    documentFile = local
+                                                    documentTitle = item.name
+                                                    showDocumentViewer = true
+                                                } catch (e: Exception) { error = e.message ?: "Не удалось открыть документ" }
+                                                finally { loading = false; progress = null }
+                                            }
+                                        } else if (tab != MainTab.DOCUMENTS && (item.isImage || item.isVideo)) {
                                             viewerItems = listOf(item)
                                             viewerIndex = 0
                                             showViewer = true
