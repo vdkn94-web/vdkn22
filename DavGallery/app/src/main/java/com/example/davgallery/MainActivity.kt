@@ -1947,16 +1947,6 @@ private fun MediaViewer(
                             onDismissRequest = { showPlayerSettings = false }
                         ) {
                             DropdownMenuItem(
-                                text = { Text(if (shuffleEnabled) "Перемешивание: включено" else "Перемешивание: выключено") },
-                                leadingIcon = { Icon(Icons.Rounded.Shuffle, null) },
-                                onClick = {
-                                    shuffleEnabled = !shuffleEnabled
-                                    playerPrefs.edit().putBoolean("shuffle_enabled", shuffleEnabled).apply()
-                                    showPlayerSettings = false
-                                }
-                            )
-                            Divider()
-                            DropdownMenuItem(
                                 text = { Text("По центру") },
                                 leadingIcon = { if (resizeMode == AspectRatioFrameLayout.RESIZE_MODE_FIT) Icon(Icons.Rounded.Check, null) },
                                 onClick = {
@@ -2156,41 +2146,7 @@ private fun MediaPage(
                     playerView = it
                 }
             )
-            if (controllerVisible) {
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        // Размещаем пару кнопок в нижней правой части, над полосой прогресса.
-                        .padding(end = 20.dp, bottom = 20 .dp)
-                        .background(
-                            Color.Black.copy(alpha = 0.58f),
-                            RoundedCornerShape(28.dp)
-                        )
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = { currentOnPreviousVideo() },
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(
-                            Icons.Rounded.SkipPrevious,
-                            contentDescription = "Предыдущее видео",
-                            tint = Color.White
-                        )
-                    }
-                    IconButton(
-                        onClick = { currentOnNextVideo() },
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(
-                            Icons.Rounded.SkipNext,
-                            contentDescription = "Следующее видео",
-                            tint = Color.White
-                        )
-                    }
-                }
-            }
+
         }
     } else if (entry.isVideo) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
