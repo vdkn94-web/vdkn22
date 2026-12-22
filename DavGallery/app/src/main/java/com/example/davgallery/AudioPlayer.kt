@@ -767,20 +767,14 @@ fun AudioPlayerScreen(
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "Очередь",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-
-            Spacer(Modifier.weight(1f))
-
             FilterChip(
                 selected = onlyFavorites,
                 onClick = { onOnlyFavoritesChange(!onlyFavorites) },
                 label = { Text("Только избранное") },
                 leadingIcon = { Icon(Icons.Rounded.Favorite, null, Modifier.size(16.dp)) }
             )
+
+            Spacer(Modifier.weight(1f))
 
             Text(
                 "${visibleTracks.size} треков",
