@@ -25,6 +25,7 @@ import org.xmlpull.v1.XmlPullParserFactory
 import java.io.File
 import java.util.zip.ZipFile
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DocumentViewerScreen(file: File, title: String, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
