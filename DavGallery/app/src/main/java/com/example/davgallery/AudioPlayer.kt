@@ -745,24 +745,42 @@ fun AudioPlayerScreen(
             }
         } else {
             Card(
-                Modifier.fillMaxWidth(),
+                Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (visibleTracks.isNotEmpty()) {
+                            Modifier.clickable {
+                                playTrack(kotlin.random.Random.nextInt(visibleTracks.size))
+                            }
+                        } else Modifier
+                    ),
                 shape = RoundedCornerShape(20.dp)
             ) {
-                Column(Modifier.padding(18.dp)) {
+                Column(
+                    Modifier.padding(18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
                     Icon(
-                        Icons.Rounded.LibraryMusic,
+                        if (visibleTracks.isNotEmpty()) Icons.Rounded.Shuffle else Icons.Rounded.LibraryMusic,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary
                     )
 
                     Spacer(Modifier.height(8.dp))
 
-                    Text(if (selectedFolder.isBlank()) "Папка с музыкой не выбрана" else "В этой папке пока нет музыкальных файлов")
+                    Text(
+                        if (visibleTracks.isNotEmpty()) "Случайный трек"
+                        else if (selectedFolder.isBlank()) "Папка с музыкой не выбрана"
+                        else "В этой папке пока нет музыкальных файлов",
+                        fontWeight = FontWeight.SemiBold
+                    )
 
                     Text(
-                        "Выбери папку для музыки в разделе «Ещё» → «Настройки». Приложение просканирует её и все вложенные папки.",
+                        if (visibleTracks.isNotEmpty()) "Нажми, чтобы запустить случайную песню"
+                        else "Выбери папку для музыки в разделе «Ещё» → «Настройки». Приложение просканирует её и все вложенные папки.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
                     )
                 }
             }
@@ -784,23 +802,17 @@ fun AudioPlayerScreen(
             )
         }
 
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
+        FilledTonalButton(
+            onClick = { songListExpanded = !songListExpanded },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = visibleTracks.isNotEmpty()
         ) {
-            Text(
-                "Список песен",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold
+            Icon(
+                if (songListExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                contentDescription = null
             )
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = { songListExpanded = !songListExpanded }) {
-                Icon(
-                    if (songListExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = null
-                )
-                Text(if (songListExpanded) "Скрыть" else "Показать")
-            }
+            Spacer(Modifier.width(8.dp))
+            Text(if (songListExpanded) "Скрыть список песен" else "Показать список песен")
         }
 
         if (visibleTracks.isEmpty() && !loading) {
