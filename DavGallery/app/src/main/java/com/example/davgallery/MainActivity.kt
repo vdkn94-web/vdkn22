@@ -1281,7 +1281,7 @@ private fun DavGalleryApp() {
                                         ) && (
                                         tab == MainTab.DOCUMENTS || !offlineOnly || offlineFile(entry.href).exists()
                                         ) && (
-                                        tab != MainTab.VIDEO || !videoFavoritesOnly || favoriteKey(activeServer, entry) in favorites
+                                        tab != MainTab.VIDEO || !videoFavoritesOnly || entry.isDirectory || favoriteKey(activeServer, entry) in favorites
                                         )
                             }
                             val visible = if (tab == MainTab.VIDEO && shuffleMode != 0) {
