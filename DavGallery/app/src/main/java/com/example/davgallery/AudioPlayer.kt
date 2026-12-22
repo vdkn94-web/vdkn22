@@ -541,6 +541,54 @@ fun AudioPlayerScreen(
         fullScreenPlayer = true
     }
 
+    // При переключении фильтра перестраиваем и фактическую очередь плеера,
+    // сохраняя текущую композицию и позицию, если она осталась в выборке.
+    LaunchedEffect(onlyFavorites, tracks, activePlayer) {
+        val controller = activePlayer ?: return@LaunchedEffect
+        if (selectedFolder.isBlank() || tracks.isEmpty() || controller.mediaItemCount == 0) {
+            return@LaunchedEffect
+        }
+
+        val currentHref = controller.currentMediaItem?.mediaId
+        val wasPlaying = controller.isPlaying
+        val currentPosition = controller.currentPosition.coerceAtLeast(0L)
+        val queue = visibleTracks
+
+        if (queue.isEmpty()) {
+            controller.clearMediaItems()
+            currentIndex = -1
+            return@LaunchedEffect
+        }
+
+        val preservedIndex = queue.indexOfFirst { it.entry.href == currentHref }
+        val nextIndex = if (preservedIndex >= 0) preservedIndex else 0
+        val nextPosition = if (preservedIndex >= 0) currentPosition else 0L
+        val mediaItems = queue.map { track ->
+            val metadataBuilder = MediaMetadata.Builder()
+                .setTitle(track.title)
+                .setArtist(track.artist)
+                .setAlbumTitle(track.album)
+
+            track.artwork?.toArtworkBytes()?.let { artworkBytes ->
+                metadataBuilder.setArtworkData(
+                    artworkBytes,
+                    MediaMetadata.PICTURE_TYPE_FRONT_COVER
+                )
+            }
+
+            MediaItem.Builder()
+                .setMediaId(track.entry.href)
+                .setUri(client.absoluteUrlForHref(track.entry.href))
+                .setMediaMetadata(metadataBuilder.build())
+                .build()
+        }
+
+        controller.setMediaItems(mediaItems, nextIndex, nextPosition)
+        controller.prepare()
+        if (wasPlaying || preservedIndex < 0) controller.play()
+        currentIndex = nextIndex
+    }
+
     // Следим за изменениями плеера,
     // в том числе при управлении из уведомления.
     DisposableEffect(activePlayer) {
