@@ -988,7 +988,7 @@ private fun DavGalleryApp() {
                             Spacer(Modifier.height(8.dp))
                             Text("Избранное", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                listOf("Плеер", "Музыка", "Медиа", "Документы").forEach { section ->
+                                listOf("Плеер", "Музыка", "Медиа", "Доки").forEach { section ->
                                     FilterChip(selected = favoriteCategory == section, onClick = { favoriteCategory = section }, label = { Text(section) })
                                 }
                             }
