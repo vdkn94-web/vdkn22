@@ -61,7 +61,8 @@ fun DocumentViewerScreen(file: File, title: String, onClose: () -> Unit) {
                         "docx" -> readOfficeXml(file, "word/document.xml")
                         "xlsx" -> readXlsx(file)
                         "pptx" -> readPptx(file)
-                        else -> file.readText(Charsets.UTF_8).removePrefix("\uFEFF")
+                        "txt", "md", "csv" -> file.readText(Charsets.UTF_8).removePrefix("\uFEFF")
+                        else -> error("Формат .$extension пока не поддерживается для просмотра")
                     }
                 }
             }
