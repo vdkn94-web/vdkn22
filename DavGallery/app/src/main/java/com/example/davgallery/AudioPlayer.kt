@@ -314,7 +314,9 @@ fun AudioPlayerScreen(
     serverKey: String,
     selectedFolder: String,
     onError: (String) -> Unit,
-    shuffleOnEnter: Boolean = false
+    shuffleOnEnter: Boolean = false,
+    isFavorite: (DavEntry) -> Boolean = { false },
+    onFavorite: (DavEntry) -> Unit = {}
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
@@ -780,12 +782,15 @@ fun AudioPlayerScreen(
                         }
                     },
                     trailingContent = {
-                        if (index == currentIndex && isPlaying) {
-                            Icon(
-                                Icons.Rounded.GraphicEq,
-                                contentDescription = "Сейчас играет",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (index == currentIndex && isPlaying) {
+                                Icon(Icons.Rounded.GraphicEq, contentDescription = "Сейчас играет", tint = MaterialTheme.colorScheme.primary)
+                            }
+                            IconButton(onClick = { onFavorite(track.entry) }) {
+                                Icon(if (isFavorite(track.entry)) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                    contentDescription = if (isFavorite(track.entry)) "Убрать из избранного" else "В избранное",
+                                    tint = if (isFavorite(track.entry)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     },
                     modifier = Modifier.clickable {
