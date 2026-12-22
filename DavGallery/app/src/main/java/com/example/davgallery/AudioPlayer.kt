@@ -542,9 +542,10 @@ fun AudioPlayerScreen(
         fullScreenPlayer = true
     }
 
-    // При переключении фильтра перестраиваем и фактическую очередь плеера,
-    // сохраняя текущую композицию и позицию, если она осталась в выборке.
-    LaunchedEffect(onlyFavorites, tracks, activePlayer, isFavorite) {
+    // Перестраиваем очередь только когда меняется состав треков,
+    // а не при обновлении метаданных (обложек/исполнителей).
+    val visibleTrackHrefs = visibleTracks.map { it.entry.href }
+    LaunchedEffect(onlyFavorites, visibleTrackHrefs, activePlayer) {
         val controller = activePlayer ?: return@LaunchedEffect
         if (selectedFolder.isBlank() || tracks.isEmpty() || controller.mediaItemCount == 0) {
             return@LaunchedEffect
@@ -562,7 +563,8 @@ fun AudioPlayerScreen(
         }
 
         val preservedIndex = queue.indexOfFirst { it.entry.href == currentHref }
-        val nextIndex = if (preservedIndex >= 0) preservedIndex else 0
+        val nextIndex = if (preservedIndex >= 0) preservedIndex
+            else kotlin.random.Random.nextInt(queue.size)
         val nextPosition = if (preservedIndex >= 0) currentPosition else 0L
         val mediaItems = queue.map { track ->
             val metadataBuilder = MediaMetadata.Builder()
@@ -707,7 +709,13 @@ fun AudioPlayerScreen(
             Card(
                 Modifier
                     .fillMaxWidth()
-                    .clickable { fullScreenPlayer = true },
+                    .clickable {
+                        if (visibleTracks.isNotEmpty()) {
+                            playTrack(kotlin.random.Random.nextInt(visibleTracks.size))
+                        } else {
+                            fullScreenPlayer = true
+                        }
+                    },
                 shape = RoundedCornerShape(22.dp)
             ) {
                 Column(
