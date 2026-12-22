@@ -164,7 +164,6 @@ private fun DavGalleryApp() {
     var favoriteEntries by remember { mutableStateOf(emptyList<DavEntry>()) }
     var favoriteCategory by remember { mutableStateOf("Плеер") }
     var favoritesLoading by remember { mutableStateOf(false) }
-    var favoritesOnly by remember { mutableStateOf(false) }
     var viewerItems by remember { mutableStateOf(emptyList<DavEntry>()) }
     var viewerIndex by remember { mutableIntStateOf(0) }
     var showViewer by remember { mutableStateOf(false) }
@@ -591,7 +590,6 @@ private fun DavGalleryApp() {
                                 onClick = {
                                     tab = destination
                                     if (shuffleMode == 1 && destination in setOf(MainTab.VIDEO, MainTab.AUDIO)) shuffleRevision++
-                                    if (destination == MainTab.FAVORITES) favoritesOnly = false
                                     if (destination in setOf(MainTab.VIDEO, MainTab.MEDIA, MainTab.DOCUMENTS)) {
                                         val target = sectionRoot(destination)
                                         if (path.trim('/') != target) refresh(target, force = false)
@@ -1196,16 +1194,6 @@ private fun DavGalleryApp() {
                                         modifier = Modifier.weight(1f)
                                     )
 
-                                    if (tab == MainTab.MEDIA) {
-                                        FilterChip(
-                                            selected = favoritesOnly,
-                                            onClick = { favoritesOnly = !favoritesOnly },
-                                            label = { Text("Избранное") },
-                                            leadingIcon = {
-                                                Icon(Icons.Rounded.Favorite, null, modifier = Modifier.size(16.dp))
-                                            }
-                                        )
-                                    }
                                 }
                             } else {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1282,9 +1270,6 @@ private fun DavGalleryApp() {
                                                 (tab == MainTab.MEDIA && (entry.isImage || entry.isVideo)) ||
                                                 (tab == MainTab.VIDEO && entry.isVideo)
                                         ) && (
-                                        tab != MainTab.MEDIA || !favoritesOnly ||
-                                                favorites.contains(favoriteKey(activeServer, entry))
-                                        ) && (
                                         tab == MainTab.DOCUMENTS || !offlineOnly || offlineFile(entry.href).exists()
                                         )
                             }
@@ -1347,11 +1332,8 @@ private fun DavGalleryApp() {
                             }
                             if (visible.isEmpty() && !loading) {
                                 EmptyState(
-                                    if (favoritesOnly && tab == MainTab.MEDIA) "Избранное пока пусто"
-                                    else if (tab == MainTab.VIDEO) "Видео не найдено" else if (tab == MainTab.DOCUMENTS) "Документы не найдены" else "Здесь пока пусто",
-                                    if (favoritesOnly && tab == MainTab.MEDIA) {
-                                        "Добавляйте фотографии в избранное из полноэкранного просмотра."
-                                    } else if (tab == MainTab.VIDEO) {
+                                    if (tab == MainTab.VIDEO) "Видео не найдено" else if (tab == MainTab.DOCUMENTS) "Документы не найдены" else "Здесь пока пусто",
+                                    if (tab == MainTab.VIDEO) {
                                         "Проверь папку для видео в настройках или открой раздел «Папки»."
                                     } else {
                                         "Откройте папку или загрузите файлы на сервер."
