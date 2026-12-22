@@ -315,6 +315,8 @@ fun AudioPlayerScreen(
     selectedFolder: String,
     onError: (String) -> Unit,
     shuffleOnEnter: Boolean = false,
+    onlyFavorites: Boolean = false,
+    onOnlyFavoritesChange: (Boolean) -> Unit = {},
     isFavorite: (DavEntry) -> Boolean = { false },
     onFavorite: (DavEntry) -> Unit = {}
 ) {
@@ -413,6 +415,7 @@ fun AudioPlayerScreen(
     }
 
     val activePlayer = player
+    val visibleTracks = if (onlyFavorites) tracks.filter { isFavorite(it.entry) } else tracks
 
     /*
      * Запускаем сканирование.
@@ -501,11 +504,11 @@ fun AudioPlayerScreen(
     // Запуск выбранного трека.
     fun playTrack(index: Int) {
         val controller = activePlayer ?: return
-        if (index !in tracks.indices) return
+        if (index !in visibleTracks.indices) return
 
         currentIndex = index
 
-        val mediaItems = tracks.map { track ->
+        val mediaItems = visibleTracks.map { track ->
             val metadataBuilder = MediaMetadata.Builder()
                 .setTitle(track.title)
                 .setArtist(track.artist)
@@ -597,7 +600,7 @@ fun AudioPlayerScreen(
         }
     }
 
-    val currentTrack = tracks.getOrNull(currentIndex)
+    val currentTrack = visibleTracks.getOrNull(currentIndex)
 
     // Основной экран музыкальной библиотеки.
     Column(
@@ -724,15 +727,22 @@ fun AudioPlayerScreen(
 
             Spacer(Modifier.weight(1f))
 
+            FilterChip(
+                selected = onlyFavorites,
+                onClick = { onOnlyFavoritesChange(!onlyFavorites) },
+                label = { Text("Только избранное") },
+                leadingIcon = { Icon(Icons.Rounded.Favorite, null, Modifier.size(16.dp)) }
+            )
+
             Text(
-                "${tracks.size} треков",
+                "${visibleTracks.size} треков",
                 style = MaterialTheme.typography.labelSmall
             )
         }
 
-        if (tracks.isEmpty() && !loading) {
+        if (visibleTracks.isEmpty() && !loading) {
             Text(
-                "В выбранной папке пока не найдена музыка.",
+                if (onlyFavorites) "В избранном пока нет музыкальных файлов." else "В выбранной папке пока не найдена музыка.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -744,7 +754,7 @@ fun AudioPlayerScreen(
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             itemsIndexed(
-                tracks,
+                visibleTracks,
                 key = { _, track -> track.entry.href }
             ) { index, track ->
 
@@ -1008,7 +1018,7 @@ fun AudioPlayerScreen(
                     Spacer(Modifier.height(24.dp))
 
                     Text(
-                        "Трек ${currentIndex + 1} из ${tracks.size}",
+                        "Трек ${currentIndex + 1} из ${visibleTracks.size}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
