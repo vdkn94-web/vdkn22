@@ -86,7 +86,7 @@ fun DocumentViewerScreen(
                     settings.builtInZoomControls = true
                     settings.displayZoomControls = false
                     settings.useWideViewPort = true
-                    settings.loadWithOverviewMode = false
+                    settings.loadWithOverviewMode = true
                     settings.allowFileAccess = false
                     settings.allowContentAccess = false
                     settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
