@@ -15,9 +15,7 @@
 </style></head><body>
 <div id="status">Загрузка документа…</div><div id="error"></div>
 <div id="pdf"></div><div id="word"></div><div id="slides"></div>
-<script src="lib/jszip3.min.js"></script><script src="lib/docx-preview.min.js"></script>
-<script src="lib/jquery.min.js"></script><script src="lib/jszip2.min.js"></script><script src="lib/filereader.js"></script>
-<script src="lib/d3.min.js"></script><script src="lib/nv.d3.min.js"></script><script src="lib/pptxjs.js"></script><script src="lib/divs2slides.js"></script>
+
 <script type="module">
 const ext=new URLSearchParams(location.search).get('ext')||'';
 const status=document.getElementById('status'), error=document.getElementById('error');
@@ -35,12 +33,15 @@ async function renderPdf(){
    await page.render({canvasContext:ctx,viewport}).promise;
  }
 }
+function loadScript(src){return new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=src;s.onload=resolve;s.onerror=()=>reject(new Error('Не удалось загрузить компонент '+src));document.head.appendChild(s);});}
 async function renderDocx(){
+ await loadScript('lib/jszip3.min.js');await loadScript('lib/docx-preview.min.js');
  const response=await fetch('/doc/file');if(!response.ok)throw new Error('Файл не удалось загрузить');
  const buffer=await response.arrayBuffer();
  await window.docx.renderAsync(buffer,document.getElementById('word'),null,{className:'docx',inWrapper:true,ignoreWidth:false,ignoreHeight:false,breakPages:true});
 }
 async function renderPptx(){
+ for(const src of ['lib/jquery.min.js','lib/jszip2.min.js','lib/filereader.js','lib/d3.min.js','lib/nv.d3.min.js','lib/pptxjs.js','lib/divs2slides.js'])await loadScript(src);
  const root=document.getElementById('slides');
  $('#slides').pptxToHtml({pptxFileUrl:'/doc/file.pptx',slideMode:false,keyBoardShortCut:false,mediaProcess:true});
  await new Promise((resolve,reject)=>{
