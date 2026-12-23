@@ -105,7 +105,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class MainTab(val label: String) {
-    VIDEO("Плеер"), AUDIO("Музыка"), MEDIA("Медиа"), DOCUMENTS("Доки"), FOLDERS("Папки"), SEARCH("Поиск"), MORE("Ещё")
+    VIDEO("Плеер"), AUDIO("Музыка"), DOCUMENTS("Доки"), MEDIA("Медиа"), FAVORITES("Избранное"), FOLDERS("Папки"), SEARCH("Поиск"), MORE("Ещё")
 }
 
 private enum class MoreSection { HOME, SERVERS, SETTINGS, LOGS }
@@ -161,10 +161,22 @@ private fun DavGalleryApp() {
     var newFolderName by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<DavEntry?>(null) }
     var favorites by remember { mutableStateOf(store.loadFavorites()) }
-    var favoritesOnly by remember { mutableStateOf(false) }
+    var favoriteEntries by remember { mutableStateOf(emptyList<DavEntry>()) }
+    var favoriteCategory by remember { mutableStateOf("Плеер") }
+    var videoFavoritesOnly by remember { mutableStateOf(settingsPrefs.getBoolean("video_favorites_only", false)) }
+    var musicFavoritesOnly by remember { mutableStateOf(settingsPrefs.getBoolean("music_favorites_only", false)) }
+    var favoritesLoading by remember { mutableStateOf(false) }
     var viewerItems by remember { mutableStateOf(emptyList<DavEntry>()) }
     var viewerIndex by remember { mutableIntStateOf(0) }
     var showViewer by remember { mutableStateOf(false) }
+    var documentFile by remember { mutableStateOf<File?>(null) }
+    var documentTitle by remember { mutableStateOf("") }
+    var documentEntry by remember { mutableStateOf<DavEntry?>(null) }
+    var showDocumentViewer by remember { mutableStateOf(false) }
+    var topMenuExpanded by remember { mutableStateOf(false) }
+    var shuffleMode by remember { mutableIntStateOf(settingsPrefs.getInt("shuffle_mode", 1).coerceIn(0, 2)) }
+    var shuffleRevision by remember { mutableIntStateOf(0) }
+    var shuffleStartupPending by remember { mutableStateOf(true) }
     var offlineVersion by remember { mutableIntStateOf(0) }
     var offlineOnly by remember { mutableStateOf(false) }
     var sortMode by remember { mutableStateOf("Имя") }
@@ -279,7 +291,7 @@ private fun DavGalleryApp() {
 
     // Системный жест «Назад» (слева или справа) поднимает на уровень выше.
     // На корневом экране Android продолжает выполнять обычное действие «Назад».
-    BackHandler(enabled = !showViewer && path.trim('/') != sectionRoot() && tab !in setOf(MainTab.MORE, MainTab.AUDIO)) {
+    BackHandler(enabled = !showViewer && !showDocumentViewer && path.trim('/') != sectionRoot() && tab !in setOf(MainTab.MORE, MainTab.AUDIO)) {
         val root = sectionRoot()
         val parent = path.substringBeforeLast('/', "")
         refresh(if (root.isNotBlank() && parent.length < root.length) root else parent, force = false)
@@ -289,6 +301,29 @@ private fun DavGalleryApp() {
         if (client != null) {
             val initialPath = sectionRoot()
             refresh(initialPath, force = false)
+        }
+    }
+
+    LaunchedEffect(tab, client, activeServer, favorites) {
+        val current = client
+        if (tab == MainTab.FAVORITES && current != null) {
+            favoritesLoading = true
+            try {
+                val collected = mutableListOf<DavEntry>()
+                val queue = ArrayDeque<String>()
+                val visited = mutableSetOf<String>()
+                queue.add("")
+                while (queue.isNotEmpty() && visited.size < 1000) {
+                    val folder = queue.removeFirst()
+                    if (!visited.add(folder)) continue
+                    val children = runCatching { current.list(folder) }.getOrDefault(emptyList())
+                    children.forEach { entry ->
+                        if (!entry.isDirectory && favoriteKey(activeServer, entry) in favorites) collected.add(entry)
+                        if (entry.isDirectory) queue.add(listOf(folder.trim('/'), entry.name).filter(String::isNotBlank).joinToString("/"))
+                    }
+                }
+                favoriteEntries = collected.distinctBy { it.href }
+            } finally { favoritesLoading = false }
         }
     }
 
@@ -431,11 +466,27 @@ private fun DavGalleryApp() {
     }
 
     MaterialTheme(colorScheme = colors) {
-        if (showViewer && viewerItems.isNotEmpty() && client != null) {
+        if (showDocumentViewer && documentFile != null) {
+            DocumentViewerScreen(
+                file = documentFile!!,
+                title = documentTitle,
+                isFavorite = documentEntry?.let { favoriteKey(activeServer, it) in favorites } == true,
+                onFavorite = {
+                    val item = documentEntry
+                    if (item != null) {
+                        val key = favoriteKey(activeServer, item)
+                        favorites = if (key in favorites) favorites - key else favorites + key
+                        store.saveFavorites(favorites)
+                    }
+                },
+                onClose = { showDocumentViewer = false; documentFile = null }
+            )
+        } else if (showViewer && viewerItems.isNotEmpty() && client != null) {
             Box(Modifier.fillMaxSize()) {
                 MediaViewer(
                     items = viewerItems,
                     initialIndex = viewerIndex,
+                    shuffleMode = shuffleMode,
                     client = client!!,
                     dark = dark,
                     localFile = { item -> offlineFile(item.href) },
@@ -510,7 +561,25 @@ private fun DavGalleryApp() {
                                 )
                             }
                         },
-                        actions = {},
+                        actions = {
+                            Box {
+                                IconButton(onClick = { topMenuExpanded = true }) { Icon(Icons.Rounded.MoreVert, "Меню") }
+                                DropdownMenu(expanded = topMenuExpanded, onDismissRequest = { topMenuExpanded = false }) {
+                                    listOf("Папки", "Серверы", "Настройки", "Логи").forEachIndexed { index, label ->
+                                        DropdownMenuItem(text = { Text(label) }, onClick = {
+                                            topMenuExpanded = false
+                                            tab = MainTab.MORE
+                                            moreSection = when (index) {
+                                                0 -> { tab = MainTab.FOLDERS; path = ""; refresh("", force = false); MoreSection.HOME }
+                                                1 -> MoreSection.SERVERS
+                                                2 -> MoreSection.SETTINGS
+                                                else -> { logsText = DavGalleryLog.read(); MoreSection.LOGS }
+                                            }
+                                        })
+                                    }
+                                }
+                            }
+                        },
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = MaterialTheme.colorScheme.background
                         )
@@ -518,12 +587,13 @@ private fun DavGalleryApp() {
                 },
                 bottomBar = {
                     NavigationBar {
-                        MainTab.entries.filter { it != MainTab.FOLDERS }.forEach { destination ->
+                        listOf(MainTab.VIDEO, MainTab.AUDIO, MainTab.DOCUMENTS, MainTab.MEDIA, MainTab.FAVORITES, MainTab.SEARCH).forEach { destination ->
                             NavigationBarItem(
                                 selected = tab == destination || (destination == MainTab.MORE && tab == MainTab.FOLDERS),
                                 onClick = {
                                     tab = destination
-                                    if (destination == MainTab.MORE) moreSection = MoreSection.HOME
+                                    if (shuffleMode == 1 && destination in setOf(MainTab.VIDEO, MainTab.AUDIO)) shuffleRevision++
+                                    if (shuffleMode == 2) shuffleStartupPending = false
                                     if (destination in setOf(MainTab.VIDEO, MainTab.MEDIA, MainTab.DOCUMENTS)) {
                                         val target = sectionRoot(destination)
                                         if (path.trim('/') != target) refresh(target, force = false)
@@ -539,6 +609,7 @@ private fun DavGalleryApp() {
                                             MainTab.FOLDERS -> Icons.Rounded.Folder
                                             MainTab.DOCUMENTS -> Icons.Rounded.Description
                                             MainTab.SEARCH -> Icons.Rounded.Search
+                                            MainTab.FAVORITES -> Icons.Rounded.Favorite
                                             MainTab.MORE -> Icons.Rounded.MoreHoriz
                                             MainTab.AUDIO -> Icons.Rounded.MusicNote
                                         },
@@ -787,6 +858,19 @@ private fun DavGalleryApp() {
                                 })
                             }
                             Divider()
+                            Text("Перемешивание", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
+                            var shuffleMenuExpanded by remember { mutableStateOf(false) }
+                            Box {
+                                OutlinedButton(onClick = { shuffleMenuExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                                    Text(listOf("Выключено", "При каждом входе", "При запуске приложения")[shuffleMode])
+                                }
+                                DropdownMenu(expanded = shuffleMenuExpanded, onDismissRequest = { shuffleMenuExpanded = false }) {
+                                    listOf("Выключено", "При каждом входе", "При запуске приложения").forEachIndexed { index, label ->
+                                        DropdownMenuItem(text = { Text(label) }, onClick = { shuffleMode = index; settingsPrefs.edit().putInt("shuffle_mode", index).apply(); shuffleMenuExpanded = false })
+                                    }
+                                }
+                            }
+                            Text("Для вкладок «Плеер» и «Музыка».", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text("Папки разделов", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
                             Text("Каждый раздел показывает только выбранную папку и её вложенные папки. Подняться выше неё нельзя.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             FolderSettingRow("Медиа (фото и видео)", mediaFolder) { folderPickerTarget = "media"; folderPickerPath = "" }
@@ -900,12 +984,83 @@ private fun DavGalleryApp() {
                                 }
                             }
                         }
+                        tab == MainTab.FAVORITES -> {
+                            Spacer(Modifier.height(8.dp))
+                            Text("Избранное", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                listOf("Плеер", "Музыка", "Медиа", "Доки").forEach { section ->
+                                    FilterChip(selected = favoriteCategory == section, onClick = { favoriteCategory = section }, label = { Text(section) })
+                                }
+                            }
+                            if (favoritesLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                            val categoryEntries = favoriteEntries.filter { entry ->
+                                val ext = entry.name.substringAfterLast('.', "").lowercase()
+                                when (favoriteCategory) {
+                                    "Плеер" -> entry.isVideo
+                                    "Музыка" -> ext in setOf("mp3", "m4a", "flac", "wav", "ogg", "aac", "opus", "wma")
+                                    "Медиа" -> entry.isImage
+                                    else -> ext in setOf("pdf", "txt", "md", "csv", "docx", "xlsx", "pptx")
+                                }
+                            }
+                            if (categoryEntries.isEmpty() && !favoritesLoading) {
+                                EmptyState("Здесь пока пусто", "Добавляйте файлы в избранное из просмотра.", Icons.Rounded.FavoriteBorder)
+                            } else {
+                                LazyColumn(Modifier.fillMaxSize()) {
+                                    lazyItems(categoryEntries, key = { it.href }) { entry ->
+                                        ListItem(
+                                            headlineContent = { Text(entry.name, maxLines = 1) },
+                                            supportingContent = { Text(entry.href.substringBeforeLast('/'), maxLines = 1) },
+                                            leadingContent = { Icon(Icons.Rounded.Favorite, null) },
+                                            trailingContent = {
+                                                IconButton(onClick = {
+                                                    favorites = favorites - favoriteKey(activeServer, entry)
+                                                    store.saveFavorites(favorites)
+                                                }) { Icon(Icons.Rounded.FavoriteBorder, "Убрать из избранного") }
+                                            },
+                                            modifier = Modifier.clickable {
+                                                if (favoriteCategory == "Плеер" || favoriteCategory == "Медиа") {
+                                                    viewerItems = categoryEntries
+                                                    viewerIndex = categoryEntries.indexOfFirst { it.href == entry.href }.coerceAtLeast(0)
+                                                    showViewer = true
+                                                } else if (favoriteCategory == "Документы") {
+                                                    scope.launch {
+                                                        try {
+                                                            val local = File(context.cacheDir, "documents/" + sha256(entry.href) + "-" + entry.name)
+                                                            if (!local.exists() || local.length() == 0L) {
+                                                                withContext(Dispatchers.IO) { local.parentFile?.mkdirs() }
+                                                                client!!.download(entry, local)
+                                                            }
+                                                            documentFile = local
+                                                            documentTitle = entry.name
+                                                documentEntry = entry
+                                                            showDocumentViewer = true
+                                                        } catch (e: Exception) { error = e.message ?: "Не удалось открыть документ" }
+                                                    }
+                                                } else { tab = MainTab.AUDIO }
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         tab == MainTab.AUDIO -> {
                             AudioPlayerScreen(
                                 client = client!!,
                                 serverKey = sha256(activeServer?.url.orEmpty()).take(16),
                                 selectedFolder = musicFolder,
-                                onError = { error = it }
+                                onError = { error = it },
+                                shuffleOnEnter = shuffleMode == 1 || (shuffleMode == 2 && shuffleStartupPending),
+                                onlyFavorites = musicFavoritesOnly,
+                                onOnlyFavoritesChange = { enabled ->
+                                    musicFavoritesOnly = enabled
+                                    settingsPrefs.edit().putBoolean("music_favorites_only", enabled).apply()
+                                },
+                                isFavorite = { entry -> favoriteKey(activeServer, entry) in favorites },
+                                onFavorite = { entry ->
+                                    val key = favoriteKey(activeServer, entry)
+                                    favorites = if (key in favorites) favorites - key else favorites + key
+                                    store.saveFavorites(favorites)
+                                }
                             )
                         }
                         client == null -> {
@@ -1048,16 +1203,6 @@ private fun DavGalleryApp() {
                                         modifier = Modifier.weight(1f)
                                     )
 
-                                    if (tab == MainTab.MEDIA) {
-                                        FilterChip(
-                                            selected = favoritesOnly,
-                                            onClick = { favoritesOnly = !favoritesOnly },
-                                            label = { Text("Избранное") },
-                                            leadingIcon = {
-                                                Icon(Icons.Rounded.Favorite, null, modifier = Modifier.size(16.dp))
-                                            }
-                                        )
-                                    }
                                 }
                             } else {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1134,13 +1279,14 @@ private fun DavGalleryApp() {
                                                 (tab == MainTab.MEDIA && (entry.isImage || entry.isVideo)) ||
                                                 (tab == MainTab.VIDEO && entry.isVideo)
                                         ) && (
-                                        tab != MainTab.MEDIA || !favoritesOnly ||
-                                                favorites.contains(favoriteKey(activeServer, entry))
-                                        ) && (
                                         tab == MainTab.DOCUMENTS || !offlineOnly || offlineFile(entry.href).exists()
+                                        ) && (
+                                        tab != MainTab.VIDEO || !videoFavoritesOnly || entry.isDirectory || favoriteKey(activeServer, entry) in favorites
                                         )
                             }
-                            val visible = if (tab == MainTab.DOCUMENTS) visibleUnsorted else visibleUnsorted.sortedWith(
+                            val visible = if (tab == MainTab.VIDEO && shuffleMode != 0) {
+                                remember(visibleUnsorted, shuffleMode, shuffleRevision) { visibleUnsorted.shuffled() }
+                            } else if (tab == MainTab.DOCUMENTS) visibleUnsorted else visibleUnsorted.sortedWith(
                                 when (sortMode) {
                                     "Дата" -> compareByDescending<DavEntry> { it.modified }
                                     "Размер" -> compareByDescending<DavEntry> { it.size }
@@ -1158,6 +1304,17 @@ private fun DavGalleryApp() {
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
+                                    if (tab == MainTab.VIDEO) {
+                                        FilterChip(
+                                            selected = videoFavoritesOnly,
+                                            onClick = {
+                                                videoFavoritesOnly = !videoFavoritesOnly
+                                                settingsPrefs.edit().putBoolean("video_favorites_only", videoFavoritesOnly).apply()
+                                            },
+                                            label = { Text("Только избранное") },
+                                            leadingIcon = { Icon(Icons.Rounded.Favorite, null, Modifier.size(16.dp)) }
+                                        )
+                                    }
                                     FilterChip(
                                         selected = offlineOnly,
                                         onClick = { offlineOnly = !offlineOnly },
@@ -1197,11 +1354,8 @@ private fun DavGalleryApp() {
                             }
                             if (visible.isEmpty() && !loading) {
                                 EmptyState(
-                                    if (favoritesOnly && tab == MainTab.MEDIA) "Избранное пока пусто"
-                                    else if (tab == MainTab.VIDEO) "Видео не найдено" else if (tab == MainTab.DOCUMENTS) "Документы не найдены" else "Здесь пока пусто",
-                                    if (favoritesOnly && tab == MainTab.MEDIA) {
-                                        "Добавляйте фотографии в избранное из полноэкранного просмотра."
-                                    } else if (tab == MainTab.VIDEO) {
+                                    if (tab == MainTab.VIDEO) "Видео не найдено" else if (tab == MainTab.DOCUMENTS) "Документы не найдены" else "Здесь пока пусто",
+                                    if (tab == MainTab.VIDEO) {
                                         "Проверь папку для видео в настройках или открой раздел «Папки»."
                                     } else {
                                         "Откройте папку или загрузите файлы на сервер."
@@ -1234,7 +1388,24 @@ private fun DavGalleryApp() {
                                         )
                                     },
                                     onOpenFile = { item ->
-                                        if (tab != MainTab.DOCUMENTS && (item.isImage || item.isVideo)) {
+                                        if (tab == MainTab.DOCUMENTS) {
+                                            scope.launch {
+                                                try {
+                                                    loading = true
+                                                    progress = "Загрузка документа…"
+                                                    val local = File(context.cacheDir, "documents/${sha256(item.href)}-${item.name}")
+                                                    if (!local.exists() || local.length() == 0L) {
+                                                        withContext(Dispatchers.IO) { local.parentFile?.mkdirs() }
+                                                        client!!.download(item, local)
+                                                    }
+                                                    documentFile = local
+                                                    documentTitle = item.name
+                                    documentEntry = item
+                                                    showDocumentViewer = true
+                                                } catch (e: Exception) { error = e.message ?: "Не удалось открыть документ" }
+                                                finally { loading = false; progress = null }
+                                            }
+                                        } else if (tab != MainTab.DOCUMENTS && (item.isImage || item.isVideo)) {
                                             viewerItems = listOf(item)
                                             viewerIndex = 0
                                             showViewer = true
@@ -1680,6 +1851,7 @@ private fun ConnectDialog(
 private fun MediaViewer(
     items: List<DavEntry>,
     initialIndex: Int,
+    shuffleMode: Int,
     client: WebDavClient,
     dark: Boolean,
     localFile: (DavEntry) -> File,
@@ -1715,9 +1887,7 @@ private fun MediaViewer(
     }
     var videoControlsVisible by remember { mutableStateOf(true) }
     var landscapeMode by remember { mutableStateOf(false) }
-    var shuffleEnabled by remember {
-        mutableStateOf(playerPrefs.getBoolean("shuffle_enabled", false))
-    }
+    val shuffleEnabled = shuffleMode != 0
     var resizeMode by remember {
         mutableIntStateOf(playerPrefs.getInt("resize_mode", AspectRatioFrameLayout.RESIZE_MODE_FIT))
     }
@@ -1876,16 +2046,6 @@ private fun MediaViewer(
                             expanded = showPlayerSettings,
                             onDismissRequest = { showPlayerSettings = false }
                         ) {
-                            DropdownMenuItem(
-                                text = { Text(if (shuffleEnabled) "Перемешивание: включено" else "Перемешивание: выключено") },
-                                leadingIcon = { Icon(Icons.Rounded.Shuffle, null) },
-                                onClick = {
-                                    shuffleEnabled = !shuffleEnabled
-                                    playerPrefs.edit().putBoolean("shuffle_enabled", shuffleEnabled).apply()
-                                    showPlayerSettings = false
-                                }
-                            )
-                            Divider()
                             DropdownMenuItem(
                                 text = { Text("По центру") },
                                 leadingIcon = { if (resizeMode == AspectRatioFrameLayout.RESIZE_MODE_FIT) Icon(Icons.Rounded.Check, null) },
@@ -2086,41 +2246,7 @@ private fun MediaPage(
                     playerView = it
                 }
             )
-            if (controllerVisible) {
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        // Размещаем пару кнопок в нижней правой части, над полосой прогресса.
-                        .padding(end = 20.dp, bottom = 20 .dp)
-                        .background(
-                            Color.Black.copy(alpha = 0.58f),
-                            RoundedCornerShape(28.dp)
-                        )
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = { currentOnPreviousVideo() },
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(
-                            Icons.Rounded.SkipPrevious,
-                            contentDescription = "Предыдущее видео",
-                            tint = Color.White
-                        )
-                    }
-                    IconButton(
-                        onClick = { currentOnNextVideo() },
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(
-                            Icons.Rounded.SkipNext,
-                            contentDescription = "Следующее видео",
-                            tint = Color.White
-                        )
-                    }
-                }
-            }
+
         }
     } else if (entry.isVideo) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

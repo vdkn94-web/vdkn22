@@ -1,0 +1,57 @@
+name: DavGallery Android build
+
+on:
+  push:
+    branches:
+      - feature/favorites-shuffle-document-viewer
+    paths:
+      - "DavGallery/**"
+      - ".github/workflows/davgallery-android.yml"
+  pull_request:
+    paths:
+      - "DavGallery/**"
+      - ".github/workflows/davgallery-android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle 8.13
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.13"
+
+      - name: Build debug APK
+        run: gradle -p DavGallery :app:assembleDebug
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: DavGallery-debug-apk
+          path: DavGallery/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  remove-public-release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/favorites-shuffle-document-viewer'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Remove public APK release and tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: davgallery-2026.12.23-f2a1114af820c44afcb60b70c73f6a26b47f22bb
+        run: |
+          gh release delete "$TAG" --yes --cleanup-tag || true

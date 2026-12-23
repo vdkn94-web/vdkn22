@@ -313,7 +313,12 @@ fun AudioPlayerScreen(
     client: WebDavClient,
     serverKey: String,
     selectedFolder: String,
-    onError: (String) -> Unit
+    onError: (String) -> Unit,
+    shuffleOnEnter: Boolean = false,
+    onlyFavorites: Boolean = false,
+    onOnlyFavoritesChange: (Boolean) -> Unit = {},
+    isFavorite: (DavEntry) -> Boolean = { false },
+    onFavorite: (DavEntry) -> Unit = {}
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
@@ -331,11 +336,12 @@ fun AudioPlayerScreen(
 
     var loading by remember { mutableStateOf(false) }
     var fullScreenPlayer by remember { mutableStateOf(false) }
+    var songListExpanded by remember { mutableStateOf(false) }
 
     var currentIndex by remember { mutableIntStateOf(-1) }
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
-    var shuffle by remember { mutableStateOf(false) }
+    var shuffle by remember { mutableStateOf(shuffleOnEnter) }
     var repeatOne by remember { mutableStateOf(false) }
     var isPlaying by remember { mutableStateOf(false) }
 
@@ -410,6 +416,7 @@ fun AudioPlayerScreen(
     }
 
     val activePlayer = player
+    val visibleTracks = if (onlyFavorites) tracks.filter { isFavorite(it.entry) } else tracks
 
     /*
      * Запускаем сканирование.
@@ -498,11 +505,11 @@ fun AudioPlayerScreen(
     // Запуск выбранного трека.
     fun playTrack(index: Int) {
         val controller = activePlayer ?: return
-        if (index !in tracks.indices) return
+        if (index !in visibleTracks.indices) return
 
         currentIndex = index
 
-        val mediaItems = tracks.map { track ->
+        val mediaItems = visibleTracks.map { track ->
             val metadataBuilder = MediaMetadata.Builder()
                 .setTitle(track.title)
                 .setArtist(track.artist)
@@ -533,6 +540,57 @@ fun AudioPlayerScreen(
         controller.play()
 
         fullScreenPlayer = true
+    }
+
+    // Перестраиваем очередь только когда меняется состав треков,
+    // а не при обновлении метаданных (обложек/исполнителей).
+    val visibleTrackHrefs = visibleTracks.map { it.entry.href }
+    LaunchedEffect(onlyFavorites, visibleTrackHrefs, activePlayer) {
+        val controller = activePlayer ?: return@LaunchedEffect
+        if (selectedFolder.isBlank() || tracks.isEmpty() || controller.mediaItemCount == 0) {
+            return@LaunchedEffect
+        }
+
+        val currentHref = controller.currentMediaItem?.mediaId
+        val wasPlaying = controller.isPlaying
+        val currentPosition = controller.currentPosition.coerceAtLeast(0L)
+        val queue = visibleTracks
+
+        if (queue.isEmpty()) {
+            controller.clearMediaItems()
+            currentIndex = -1
+            return@LaunchedEffect
+        }
+
+        val preservedIndex = queue.indexOfFirst { it.entry.href == currentHref }
+        val nextIndex = if (preservedIndex >= 0) preservedIndex
+            else kotlin.random.Random.nextInt(queue.size)
+        val nextPosition = if (preservedIndex >= 0) currentPosition else 0L
+        val mediaItems = queue.map { track ->
+            val metadataBuilder = MediaMetadata.Builder()
+                .setTitle(track.title)
+                .setArtist(track.artist)
+                .setAlbumTitle(track.album)
+
+            track.artwork?.toArtworkBytes()?.let { artworkBytes ->
+                metadataBuilder.setArtworkData(
+                    artworkBytes,
+                    MediaMetadata.PICTURE_TYPE_FRONT_COVER
+                )
+            }
+
+            MediaItem.Builder()
+                .setMediaId(track.entry.href)
+                .setUri(client.absoluteUrlForHref(track.entry.href))
+                .setMediaMetadata(metadataBuilder.build())
+                .build()
+        }
+
+        controller.setMediaItems(mediaItems, nextIndex, nextPosition)
+        controller.shuffleModeEnabled = shuffle
+        controller.prepare()
+        if (wasPlaying || preservedIndex < 0) controller.play()
+        currentIndex = nextIndex
     }
 
     // Следим за изменениями плеера,
@@ -569,6 +627,10 @@ fun AudioPlayerScreen(
         }
     }
 
+    LaunchedEffect(activePlayer, shuffle) {
+        activePlayer?.shuffleModeEnabled = shuffle
+    }
+
     LaunchedEffect(activePlayer) {
         val controller = activePlayer
 
@@ -590,7 +652,7 @@ fun AudioPlayerScreen(
         }
     }
 
-    val currentTrack = tracks.getOrNull(currentIndex)
+    val currentTrack = visibleTracks.getOrNull(currentIndex)
 
     // Основной экран музыкальной библиотеки.
     Column(
@@ -647,7 +709,13 @@ fun AudioPlayerScreen(
             Card(
                 Modifier
                     .fillMaxWidth()
-                    .clickable { fullScreenPlayer = true },
+                    .clickable {
+                        if (visibleTracks.isNotEmpty()) {
+                            playTrack(kotlin.random.Random.nextInt(visibleTracks.size))
+                        } else {
+                            fullScreenPlayer = true
+                        }
+                    },
                 shape = RoundedCornerShape(22.dp)
             ) {
                 Column(
@@ -685,59 +753,91 @@ fun AudioPlayerScreen(
             }
         } else {
             Card(
-                Modifier.fillMaxWidth(),
+                Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (visibleTracks.isNotEmpty()) {
+                            Modifier.clickable {
+                                playTrack(kotlin.random.Random.nextInt(visibleTracks.size))
+                            }
+                        } else Modifier
+                    ),
                 shape = RoundedCornerShape(20.dp)
             ) {
-                Column(Modifier.padding(18.dp)) {
+                Column(
+                    Modifier.padding(18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
                     Icon(
-                        Icons.Rounded.LibraryMusic,
+                        if (visibleTracks.isNotEmpty()) Icons.Rounded.Shuffle else Icons.Rounded.LibraryMusic,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary
                     )
 
                     Spacer(Modifier.height(8.dp))
 
-                    Text(if (selectedFolder.isBlank()) "Папка с музыкой не выбрана" else "В этой папке пока нет музыкальных файлов")
+                    Text(
+                        if (visibleTracks.isNotEmpty()) "Случайный трек"
+                        else if (selectedFolder.isBlank()) "Папка с музыкой не выбрана"
+                        else "В этой папке пока нет музыкальных файлов",
+                        fontWeight = FontWeight.SemiBold
+                    )
 
                     Text(
-                        "Выбери папку для музыки в разделе «Ещё» → «Настройки». Приложение просканирует её и все вложенные папки.",
+                        if (visibleTracks.isNotEmpty()) "Нажми, чтобы запустить случайную песню"
+                        else "Выбери папку для музыки в разделе «Ещё» → «Настройки». Приложение просканирует её и все вложенные папки.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
                     )
                 }
             }
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "Очередь",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
+            FilterChip(
+                selected = onlyFavorites,
+                onClick = { onOnlyFavoritesChange(!onlyFavorites) },
+                label = { Text("Только избранное") },
+                leadingIcon = { Icon(Icons.Rounded.Favorite, null, Modifier.size(16.dp)) }
             )
 
             Spacer(Modifier.weight(1f))
 
             Text(
-                "${tracks.size} треков",
+                "${visibleTracks.size} треков",
                 style = MaterialTheme.typography.labelSmall
             )
         }
 
-        if (tracks.isEmpty() && !loading) {
+        FilledTonalButton(
+            onClick = { songListExpanded = !songListExpanded },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = visibleTracks.isNotEmpty()
+        ) {
+            Icon(
+                if (songListExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                contentDescription = null
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(if (songListExpanded) "Скрыть список песен" else "Показать список песен")
+        }
+
+        if (visibleTracks.isEmpty() && !loading) {
             Text(
-                "В выбранной папке пока не найдена музыка.",
+                if (onlyFavorites) "В избранном пока нет музыкальных файлов." else "В выбранной папке пока не найдена музыка.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )
         }
 
-        LazyColumn(
+        if (songListExpanded) LazyColumn(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(bottom = 90.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             itemsIndexed(
-                tracks,
+                visibleTracks,
                 key = { _, track -> track.entry.href }
             ) { index, track ->
 
@@ -775,12 +875,15 @@ fun AudioPlayerScreen(
                         }
                     },
                     trailingContent = {
-                        if (index == currentIndex && isPlaying) {
-                            Icon(
-                                Icons.Rounded.GraphicEq,
-                                contentDescription = "Сейчас играет",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (index == currentIndex && isPlaying) {
+                                Icon(Icons.Rounded.GraphicEq, contentDescription = "Сейчас играет", tint = MaterialTheme.colorScheme.primary)
+                            }
+                            IconButton(onClick = { onFavorite(track.entry) }) {
+                                Icon(if (isFavorite(track.entry)) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                    contentDescription = if (isFavorite(track.entry)) "Убрать из избранного" else "В избранное",
+                                    tint = if (isFavorite(track.entry)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     },
                     modifier = Modifier.clickable {
@@ -998,7 +1101,7 @@ fun AudioPlayerScreen(
                     Spacer(Modifier.height(24.dp))
 
                     Text(
-                        "Трек ${currentIndex + 1} из ${tracks.size}",
+                        "Трек ${currentIndex + 1} из ${visibleTracks.size}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

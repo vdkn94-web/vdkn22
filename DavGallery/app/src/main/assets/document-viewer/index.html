@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=4">
+<title>DavGallery document viewer</title>
+<link rel="stylesheet" href="lib/pptxjs.css"><link rel="stylesheet" href="lib/nv.d3.min.css">
+<style>
+*{box-sizing:border-box}html,body{margin:0;padding:0;background:#777;font-family:Roboto,Arial,sans-serif;color:#222}
+#status{position:sticky;top:0;z-index:10;padding:12px;background:#fff;text-align:center;font-size:14px}
+#error{display:none;white-space:pre-wrap;padding:16px;background:#fff;color:#b00020}
+#pdf{display:flex;flex-direction:column;align-items:center;gap:12px;padding:8px;width:100%;overflow-x:hidden}
+.pdf-page-wrap{width:100%;max-width:100%;margin:0 auto}
+.pdf-page{display:block;background:#fff;box-shadow:0 2px 8px #3338;width:100%;height:auto}
+#word{background:#777;padding:8px;min-height:100vh;width:100%;overflow-x:hidden}
+#word .docx-wrapper{background:#777!important;padding:8px 0!important;width:100%!important;overflow-x:hidden!important}
+#word .docx-wrapper>.docx{width:100%!important;max-width:100%!important;min-width:0!important;margin:0 auto 12px!important}
+#word .docx img,#word .docx table{max-width:100%!important}
+#slides{padding:8px;width:100%;overflow-x:hidden}
+#slides .slide{margin:12px auto;box-shadow:0 2px 8px #3338;transform-origin:top center}
+</style></head><body>
+<div id="status">Загрузка документа…</div><div id="error"></div>
+<div id="pdf"></div><div id="word"></div><div id="slides"></div>
+
+<script type="module">
+const ext=new URLSearchParams(location.search).get('ext')||'';
+const status=document.getElementById('status'), error=document.getElementById('error');
+function fail(e){status.style.display='none';error.style.display='block';error.textContent='Не удалось отобразить документ.\\n'+(e&&e.message?e.message:String(e));}
+async function renderPdf(){
+ const pdfjs=await import('./lib/pdf.min.mjs');
+ pdfjs.GlobalWorkerOptions.workerSrc='./lib/pdf.worker.min.mjs';
+ const pdf=await pdfjs.getDocument({url:'/doc/file'}).promise;
+ const root=document.getElementById('pdf');
+ const observer=new IntersectionObserver(async entries=>{
+  for(const entry of entries){
+   const canvas=entry.target.querySelector('canvas');
+   const pageNumber=Number(entry.target.dataset.page);
+   if(entry.isIntersecting){
+    if(canvas.dataset.rendered==='1'||canvas.dataset.loading==='1')continue;
+    canvas.dataset.loading='1';
+    try{
+     const page=await pdf.getPage(pageNumber);
+     const base=page.getViewport({scale:1});
+     const fitScale=Math.min(1,(root.clientWidth-16)/base.width);
+     const renderScale=fitScale*Math.min(window.devicePixelRatio||1,2);
+     const viewport=page.getViewport({scale:renderScale});
+     canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
+     canvas.style.width=(base.width*fitScale)+'px';canvas.style.height=(base.height*fitScale)+'px';
+     await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise;
+     canvas.dataset.rendered='1';
+    }catch(e){canvas.dataset.loading='';fail(e);return}
+    canvas.dataset.loading='';
+   }else if(canvas.dataset.rendered==='1'){
+    canvas.width=0;canvas.height=0;canvas.dataset.rendered='';
+   }
+  }
+ },{root:null,rootMargin:'100% 0px'});
+ for(let n=1;n<=pdf.numPages;n++){
+  const page=await pdf.getPage(n),viewport=page.getViewport({scale:1});
+  const wrap=document.createElement('div');wrap.className='pdf-page-wrap';wrap.dataset.page=String(n);
+  wrap.style.width='min(100%, 900px)';wrap.style.aspectRatio=viewport.width+'/'+viewport.height;
+  const canvas=document.createElement('canvas');canvas.className='pdf-page';wrap.appendChild(canvas);
+  root.appendChild(wrap);observer.observe(wrap);
+ }
+ window.addEventListener('resize',()=>{
+  root.querySelectorAll('.pdf-page-wrap').forEach(wrap=>{
+   const canvas=wrap.querySelector('canvas');
+   if(canvas){canvas.dataset.rendered='';canvas.dataset.loading='';canvas.width=0;canvas.height=0;}
+   observer.unobserve(wrap);observer.observe(wrap);
+  });
+ });
+}
+function loadScript(src){
+ return new Promise((resolve,reject)=>{
+  const existing=[...document.scripts].find(s=>s.dataset.src===src);
+  if(existing){if(existing.dataset.loaded==='1')return resolve();existing.addEventListener('load',resolve,{once:true});existing.addEventListener('error',()=>reject(new Error('Не удалось загрузить библиотеку: '+src)),{once:true});return;}
+  const script=document.createElement('script');script.src=src;script.async=false;script.dataset.src=src;
+  script.onload=()=>{script.dataset.loaded='1';resolve();};
+  script.onerror=()=>reject(new Error('Не удалось загрузить библиотеку: '+src));
+  document.head.appendChild(script);
+ });
+}
+async function renderDocx(){
+ await loadScript('lib/jszip3.min.js');await loadScript('lib/docx-preview.min.js');
+ const response=await fetch('/doc/file');if(!response.ok)throw new Error('Файл не удалось загрузить');
+ const buffer=await response.arrayBuffer();
+ await window.docx.renderAsync(buffer,document.getElementById('word'),null,{className:'docx',inWrapper:true,ignoreWidth:false,ignoreHeight:false,breakPages:true});
+}
+async function renderPptx(){
+ for(const src of ['lib/jquery.min.js','lib/jszip2.min.js','lib/filereader.js','lib/d3.min.js','lib/nv.d3.min.js','lib/pptx/pptxjs.js','lib/pptx/divs2slides.js'])await loadScript(src);
+ const root=document.getElementById('slides');
+ $('#slides').pptxToHtml({pptxFileUrl:'/doc/file.pptx',slideMode:false,keyBoardShortCut:false,mediaProcess:true});
+ await new Promise((resolve,reject)=>{
+  let tries=0;const timer=setInterval(()=>{if(root.querySelector('.slide')){clearInterval(timer);resolve()}else if(++tries>90){clearInterval(timer);reject(new Error('Слайды не удалось разобрать. Возможно, файл повреждён или содержит неподдерживаемые элементы.'))}},500);
+ });
+ const fitSlides=()=>{
+  root.querySelectorAll('.slide').forEach(slide=>{
+   slide.style.transform='none';
+   const naturalWidth=slide.offsetWidth;
+   const naturalHeight=slide.offsetHeight;
+   const scale=Math.min(1,(root.clientWidth-16)/naturalWidth);
+   slide.style.position='relative';
+   slide.style.left='50%';
+   slide.style.marginLeft='0';
+   slide.style.marginRight='0';
+   slide.style.transformOrigin='top center';
+   slide.style.transform='translateX(-50%) scale('+scale+')';
+   slide.style.marginBottom=(12+naturalHeight*(scale-1))+'px';
+  });
+ };
+ fitSlides();
+ window.addEventListener('resize',fitSlides);
+}
+try{
+ if(ext==='pdf')await renderPdf();
+ else if(ext==='docx')await renderDocx();
+ else if(ext==='pptx')await renderPptx();
+ else throw new Error('Формат не поддерживается встроенным просмотрщиком');
+ status.style.display='none';
+}catch(e){console.error(e);fail(e)}
+</script></body></html>
