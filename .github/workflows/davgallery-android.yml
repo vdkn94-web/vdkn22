@@ -13,6 +13,9 @@ on:
       - ".github/workflows/davgallery-android.yml"
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -41,3 +44,28 @@ jobs:
           path: DavGallery/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
+
+  publish-release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/favorites-shuffle-document-viewer'
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download built APK
+        uses: actions/download-artifact@v4
+        with:
+          name: DavGallery-debug-apk
+          path: release
+
+      - name: Publish public GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: davgallery-2026.12.23-${{ github.sha }}
+          name: DavGallery APK (2026-12-23)
+          body: |
+            Debug APK built by GitHub Actions from the feature/favorites-shuffle-document-viewer branch.
+            Build commit: ${{ github.sha }}
+
+            This is a debug build, not a Play Store release.
+          prerelease: true
+          make_latest: false
+          files: release/*.apk
