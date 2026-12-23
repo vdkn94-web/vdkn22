@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=4">
+<title>DavGallery document viewer</title>
+<link rel="stylesheet" href="lib/pptxjs.css"><link rel="stylesheet" href="lib/nv.d3.min.css">
+<style>
+*{box-sizing:border-box}html,body{margin:0;padding:0;background:#777;font-family:Roboto,Arial,sans-serif;color:#222}
+#status{position:sticky;top:0;z-index:10;padding:12px;background:#fff;text-align:center;font-size:14px}
+#error{display:none;white-space:pre-wrap;padding:16px;background:#fff;color:#b00020}
+#pdf{display:flex;flex-direction:column;align-items:center;gap:12px;padding:12px}
+.pdf-page{background:#fff;box-shadow:0 2px 8px #3338;max-width:100%;height:auto}
+#word{background:#777;padding:12px;min-height:100vh}
+#word .docx-wrapper{background:#777!important}
+#slides{padding:10px;overflow-x:auto}
+#slides .slide{margin:12px auto;box-shadow:0 2px 8px #3338}
+</style></head><body>
+<div id="status">Загрузка документа…</div><div id="error"></div>
+<div id="pdf"></div><div id="word"></div><div id="slides"></div>
+<script src="lib/jszip3.min.js"></script><script src="lib/docx-preview.min.js"></script>
+<script src="lib/jquery.min.js"></script><script src="lib/jszip2.min.js"></script><script src="lib/filereader.js"></script>
+<script src="lib/d3.min.js"></script><script src="lib/nv.d3.min.js"></script><script src="lib/pptxjs.js"></script><script src="lib/divs2slides.js"></script>
+<script type="module">
+const ext=new URLSearchParams(location.search).get('ext')||'';
+const status=document.getElementById('status'), error=document.getElementById('error');
+function fail(e){status.style.display='none';error.style.display='block';error.textContent='Не удалось отобразить документ.\\n'+(e&&e.message?e.message:String(e));}
+async function renderPdf(){
+ const pdfjs=await import('./lib/pdf.min.mjs');
+ pdfjs.GlobalWorkerOptions.workerSrc='./lib/pdf.worker.min.mjs';
+ const pdf=await pdfjs.getDocument({url:'/doc/file'}).promise;
+ for(let n=1;n<=pdf.numPages;n++){
+   const page=await pdf.getPage(n), viewport=page.getViewport({scale:Math.min(2,Math.max(1,window.devicePixelRatio||1))});
+   const canvas=document.createElement('canvas');canvas.className='pdf-page';
+   const ctx=canvas.getContext('2d');canvas.width=viewport.width;canvas.height=viewport.height;
+   canvas.style.width='100%';canvas.style.maxWidth='900px';
+   document.getElementById('pdf').appendChild(canvas);
+   await page.render({canvasContext:ctx,viewport}).promise;
+ }
+}
+async function renderDocx(){
+ const response=await fetch('/doc/file');if(!response.ok)throw new Error('Файл не удалось загрузить');
+ const buffer=await response.arrayBuffer();
+ await window.docx.renderAsync(buffer,document.getElementById('word'),null,{className:'docx',inWrapper:true,ignoreWidth:false,ignoreHeight:false,breakPages:true});
+}
+async function renderPptx(){
+ const root=document.getElementById('slides');
+ $('#slides').pptxToHtml({pptxFileUrl:'/doc/file.pptx',slideMode:false,keyBoardShortCut:false,mediaProcess:true});
+ await new Promise((resolve,reject)=>{
+  let tries=0;const timer=setInterval(()=>{if(root.querySelector('.slide')){clearInterval(timer);resolve()}else if(++tries>90){clearInterval(timer);reject(new Error('Слайды не удалось разобрать. Возможно, файл повреждён или содержит неподдерживаемые элементы.'))}},500);
+ });
+}
+try{
+ if(ext==='pdf')await renderPdf();
+ else if(ext==='docx')await renderDocx();
+ else if(ext==='pptx')await renderPptx();
+ else throw new Error('Формат не поддерживается встроенным просмотрщиком');
+ status.style.display='none';
+}catch(e){console.error(e);fail(e)}
+</script></body></html>
