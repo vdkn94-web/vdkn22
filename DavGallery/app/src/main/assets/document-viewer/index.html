@@ -60,7 +60,7 @@ async function renderDocx(){
  await window.docx.renderAsync(buffer,document.getElementById('word'),null,{className:'docx',inWrapper:true,ignoreWidth:false,ignoreHeight:false,breakPages:true});
 }
 async function renderPptx(){
- for(const src of ['lib/jquery.min.js','lib/jszip2.min.js','lib/filereader.js','lib/d3.min.js','lib/nv.d3.min.js','lib/pptxjs.js','lib/divs2slides.js'])await loadScript(src);
+ for(const src of ['lib/jquery.min.js','lib/jszip2.min.js','lib/filereader.js','lib/d3.min.js','lib/nv.d3.min.js','lib/pptx/pptxjs.js','lib/pptx/divs2slides.js'])await loadScript(src);
  const root=document.getElementById('slides');
  $('#slides').pptxToHtml({pptxFileUrl:'/doc/file.pptx',slideMode:false,keyBoardShortCut:false,mediaProcess:true});
  await new Promise((resolve,reject)=>{
