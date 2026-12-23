@@ -94,9 +94,15 @@ async function renderPptx(){
   root.querySelectorAll('.slide').forEach(slide=>{
    slide.style.transform='none';
    const naturalWidth=slide.offsetWidth;
+   const naturalHeight=slide.offsetHeight;
    const scale=Math.min(1,(root.clientWidth-16)/naturalWidth);
-   slide.style.transform='scale('+scale+')';
-   slide.style.marginBottom=(12+slide.offsetHeight*(scale-1))+'px';
+   slide.style.position='relative';
+   slide.style.left='50%';
+   slide.style.marginLeft='0';
+   slide.style.marginRight='0';
+   slide.style.transformOrigin='top center';
+   slide.style.transform='translateX(-50%) scale('+scale+')';
+   slide.style.marginBottom=(12+naturalHeight*(scale-1))+'px';
   });
  };
  fitSlides();
