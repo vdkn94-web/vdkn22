@@ -30,11 +30,6 @@ jobs:
           java-version: "17"
 
       - name: Set up Gradle 8.13
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.13"
-
-      - name: Build debug APK
         run: gradle -p DavGallery :app:assembleDebug
 
       - name: Upload debug APK
@@ -45,27 +40,13 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  publish-release:
+  remove-public-release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/feature/favorites-shuffle-document-viewer'
-    needs: build
     runs-on: ubuntu-latest
     steps:
-      - name: Download built APK
-        uses: actions/download-artifact@v4
-        with:
-          name: DavGallery-debug-apk
-          path: release
-
-      - name: Publish public GitHub release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: davgallery-2026.12.23-${{ github.sha }}
-          name: DavGallery APK (2026-12-23)
-          body: |
-            Debug APK built by GitHub Actions from the feature/favorites-shuffle-document-viewer branch.
-            Build commit: ${{ github.sha }}
-
-            This is a debug build, not a Play Store release.
-          prerelease: true
-          make_latest: false
-          files: release/*.apk
+      - name: Remove public APK release and tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: davgallery-2026.12.23-f2a1114af820c44afcb60b70c73f6a26b47f22bb
+        run: |
+          gh release delete "$TAG" --yes --cleanup-tag || true
