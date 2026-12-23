@@ -36,7 +36,7 @@ fun DocumentViewerScreen(
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
             .addPathHandler("/doc/", object : WebViewAssetLoader.PathHandler {
                 override fun handle(path: String): WebResourceResponse? {
-                    if (path != "file" || !file.isFile || !file.canRead()) return null
+                    if (path !in setOf("file", "file.pptx") || !file.isFile || !file.canRead()) return null
                     return runCatching {
                         WebResourceResponse(
                             when (extension) {
